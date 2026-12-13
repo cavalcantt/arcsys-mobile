@@ -25,7 +25,7 @@ String _fmtHoraData(DateTime dt) {
 }
 
 final _arcWakeRegExp = RegExp(
-  r'(?:^|\s)(?:(?:e\s+o|e\s+a|e\s+ai|eae|ei|oi|ok|ola|fala|alo|hey)[\s,]+)?(?:arc(?:sys|s)?|ark(?:s)?|arqui(?:s)?|arque(?:s)?|arco(?:s)?|arx)(?:\s*[,.:!?-]*\s*|\s*$)(.*)$',
+  r'(?:^|\s)(?:(?:e\s+o|e\s+a|e\s+ai|eae|ei|oi|ok|ola|fala|alo|hey)[\s,]+)?(?:arc(?:sys|s)?|h?ark(?:s)?|arq(?:ui(?:s)?|ue(?:s)?)?|arco(?:s)?|arx)(?:\s*[,.:!?-]*\s*|\s*$)(.*)$',
   caseSensitive: false,
 );
 

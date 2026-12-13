@@ -156,6 +156,7 @@ bool escutarPalavraChaveArc({
 
       rec['onerror'] = ((JSObject ev) {
         final err = (ev['error'] as JSString?)?.toDart ?? 'erro';
+        // Erros transitorios (no-speech, aborted, network) mantem _wakeAtivo=true para reiniciar no onend
         if (err == 'not-allowed' || err == 'service-not-allowed' || err == 'audio-capture') {
           _wakeAtivo = false;
           _wakeRec = null;
@@ -192,8 +193,12 @@ void pararPalavraChaveArc() {
   _wakeRec = null;
   if (rec == null) return;
   try {
-    rec.callMethod('stop'.toJS);
-  } catch (_) {}
+    rec.callMethod('abort'.toJS);
+  } catch (_) {
+    try {
+      rec.callMethod('stop'.toJS);
+    } catch (_) {}
+  }
 }
 
 void falarVozArc(String texto, {VoidCallback? aoTerminar}) {
@@ -216,12 +221,15 @@ void falarVozArc(String texto, {VoidCallback? aoTerminar}) {
       return;
     }
     synth.callMethod('cancel'.toJS);
+    try {
+      synth.callMethod('resume'.toJS);
+    } catch (_) {}
     final utt = _SpeechSynthesisUtterance(clean)
       ..lang = 'pt-BR'
       ..rate = 1.05;
     if (aoTerminar != null) {
       final uttJs = utt as JSObject;
-      final timer = Timer(Duration(milliseconds: 900 + clean.length * 70), finalizar);
+      final timer = Timer(Duration(milliseconds: 700 + clean.length * 65), finalizar);
       uttJs['onend'] = (() {
         timer.cancel();
         finalizar();

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:cadastros/cadastros.dart';
 import 'package:estoque/estoque.dart';
@@ -17,8 +18,9 @@ import '../motor/ia_real_arc.dart';
 import '../motor/motor_arc.dart';
 import '../voz/voz_arc.dart';
 
-// Tokens visuais ARC Pocket AI 2.0 (Secao 7 de ARC_2_Especificacao.md)
+// Tokens visuais ARC Pocket AI 2.0
 const Color _bgVisor = Color(0xFF0B1220);
+const Color _bgRostoPuro = Color(0xFF070C16);
 const Color _cardVisor = Color(0xFF162236);
 const Color _bordaVisor = Color(0xFF23344D);
 const Color _txtPri = Color(0xFFF1F5F9);
@@ -40,18 +42,21 @@ class ArcHomeTela extends ConsumerStatefulWidget {
 }
 
 class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
-  int _aba = 0; // 0: ARC, 1: Dados, 2: QR, 3: Menu
+  int _aba = 1; // Ao deslizar para cima abre em Dados (ou ultima aba escolhida)
   int _periodoDados = 0; // 0: Hoje, 1: 7d, 2: 30d
+  bool _painelAberto = false;
   bool _qrMostrarPareamento = false;
-  _EstadoVisor _estado = _EstadoVisor.ocioso;
-  bool _modoArcAutomatico = false;
+  _EstadoVisor _estado = _EstadoVisor.ouvindoWake;
   bool _pausaWake = false;
+  bool _micBloqueado = false;
   bool _mudo = false;
   bool _piscando = false;
+  bool _bocaFalandoAberta = false;
+  Alignment _olhar = Alignment.center;
   String _parcial = '';
   ArcMensagem? _respostaAtual;
   ArcQr? _ultimoQr;
-  String? _erro;
+  double _dragDy = 0;
 
   ProvedorIaArc _provedor = ProvedorIaArc.local;
   String _apiKey = '';
@@ -63,30 +68,56 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
 
   Timer? _piscaTimer;
   Timer? _fechaPiscaTimer;
+  Timer? _olharTimer;
+  Timer? _voltaOlharTimer;
+  Timer? _bocaTimer;
   Timer? _relogioTimer;
   Timer? _retomarWakeTimer;
+  Timer? _wakeDebounceTimer;
+  Timer? _wakeCmdDebounceTimer;
 
   @override
   void initState() {
     super.initState();
     _carregarPrefs();
-    _piscaTimer = Timer.periodic(const Duration(milliseconds: 3500), (_) {
+
+    _piscaTimer = Timer.periodic(const Duration(milliseconds: 3400), (_) {
       if (!mounted) return;
       setState(() => _piscando = true);
       _fechaPiscaTimer?.cancel();
-      _fechaPiscaTimer = Timer(const Duration(milliseconds: 160), () {
+      _fechaPiscaTimer = Timer(const Duration(milliseconds: 150), () {
         if (mounted) setState(() => _piscando = false);
       });
     });
+
+    _olharTimer = Timer.periodic(const Duration(milliseconds: 6200), (_) {
+      if (!mounted || _estado != _EstadoVisor.ouvindoWake) return;
+      const alvos = [Alignment(-0.28, -0.06), Alignment(0.28, -0.04), Alignment(0.0, -0.14)];
+      final idx = DateTime.now().second % alvos.length;
+      setState(() => _olhar = alvos[idx]);
+      _voltaOlharTimer?.cancel();
+      _voltaOlharTimer = Timer(const Duration(milliseconds: 1100), () {
+        if (mounted) setState(() => _olhar = Alignment.center);
+      });
+    });
+
+    _bocaTimer = Timer.periodic(const Duration(milliseconds: 180), (_) {
+      if (!mounted || _estado != _EstadoVisor.falando) return;
+      setState(() => _bocaFalandoAberta = !_bocaFalandoAberta);
+    });
+
     _relogioTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() => _agora = DateTime.now());
     });
+
+    // Modo Alexa sempre ativo por padrao imediatamente na abertura
+    if (vozArcDisponivel) {
+      _iniciarEscutaWake(silencioso: true);
+    }
+
     Future.microtask(() async {
       await _retomarSessao();
       if (widget.buscarClima) unawaited(_carregarClima());
-      if (vozArcDisponivel && mounted) {
-        _ligarModoArcAutomatico(silencioso: true);
-      }
     });
   }
 
@@ -94,8 +125,13 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
   void dispose() {
     _piscaTimer?.cancel();
     _fechaPiscaTimer?.cancel();
+    _olharTimer?.cancel();
+    _voltaOlharTimer?.cancel();
+    _bocaTimer?.cancel();
     _relogioTimer?.cancel();
     _retomarWakeTimer?.cancel();
+    _wakeDebounceTimer?.cancel();
+    _wakeCmdDebounceTimer?.cancel();
     pararPalavraChaveArc();
     pararComandoArc();
     pararFalaArc();
@@ -165,14 +201,19 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
     }
   }
 
+  void _garantirEscutaAtivaSeBloqueada() {
+    if (!vozArcDisponivel || !_micBloqueado) return;
+    _iniciarEscutaWake(silencioso: false);
+  }
+
   void _retomarWakeSeAtivo() {
-    if (!_modoArcAutomatico || _pausaWake || !mounted) return;
+    if (!vozArcDisponivel || _pausaWake || !mounted) return;
     if (_estado == _EstadoVisor.escutando || _estado == _EstadoVisor.pensando || _estado == _EstadoVisor.previa) {
       return;
     }
     _retomarWakeTimer?.cancel();
-    _retomarWakeTimer = Timer(const Duration(milliseconds: 450), () {
-      if (_modoArcAutomatico && !_pausaWake && _estado != _EstadoVisor.escutando && _estado != _EstadoVisor.pensando && mounted) {
+    _retomarWakeTimer = Timer(const Duration(milliseconds: 350), () {
+      if (!_pausaWake && _estado != _EstadoVisor.escutando && _estado != _EstadoVisor.pensando && mounted) {
         _iniciarEscutaWake(silencioso: true);
       }
     });
@@ -183,122 +224,111 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
       aoOuvir: (texto, finalizada) {
         final r = interpretarPalavraChaveArc(texto);
         if (!r.detectou) return;
+
         if (r.comando.isNotEmpty) {
-          if (!finalizada) return;
-          _pausaWake = true;
-          pararPalavraChaveArc();
-          unawaited(_processarPergunta(r.comando));
+          _wakeDebounceTimer?.cancel();
+          if (mounted) setState(() => _parcial = r.comando);
+          if (finalizada) {
+            _wakeCmdDebounceTimer?.cancel();
+            _dispararComandoWake(r.comando);
+          } else {
+            _wakeCmdDebounceTimer?.cancel();
+            _wakeCmdDebounceTimer = Timer(const Duration(milliseconds: 1100), () {
+              if (mounted && _estado != _EstadoVisor.pensando) {
+                _dispararComandoWake(r.comando);
+              }
+            });
+          }
           return;
         }
-        _acordarComArc();
+
+        _wakeCmdDebounceTimer?.cancel();
+        if (finalizada) {
+          _wakeDebounceTimer?.cancel();
+          _acordarComArc();
+        } else {
+          _wakeDebounceTimer?.cancel();
+          _wakeDebounceTimer = Timer(const Duration(milliseconds: 700), () {
+            if (mounted && _estado != _EstadoVisor.escutando && _estado != _EstadoVisor.pensando) {
+              _acordarComArc();
+            }
+          });
+        }
       },
       aoErro: (msg) {
         if (!mounted) return;
         setState(() {
-          _modoArcAutomatico = false;
+          _micBloqueado = true;
           _estado = _respostaAtual != null ? _EstadoVisor.resposta : _EstadoVisor.ocioso;
-          _erro = silencioso ? null : msg;
         });
       },
     );
     if (ok && mounted) {
       setState(() {
-        _modoArcAutomatico = true;
+        _micBloqueado = false;
         if (_estado == _EstadoVisor.ocioso) _estado = _EstadoVisor.ouvindoWake;
       });
     }
   }
 
-  void _ligarModoArcAutomatico({bool silencioso = false}) {
-    if (!vozArcDisponivel) {
-      if (!silencioso) setState(() => _erro = 'Voz "Oi, ARC" precisa de Chrome ou Edge.');
-      return;
-    }
-    _pausaWake = false;
-    _iniciarEscutaWake(silencioso: silencioso);
-  }
-
-  void _alternarModoArc() {
-    if (_modoArcAutomatico) {
-      _retomarWakeTimer?.cancel();
-      _pausaWake = false;
-      pararPalavraChaveArc();
-      setState(() {
-        _modoArcAutomatico = false;
-        if (_estado == _EstadoVisor.ouvindoWake) _estado = _EstadoVisor.ocioso;
-      });
-      return;
-    }
-    pararComandoArc();
-    pararFalaArc();
-    setState(() => _erro = null);
-    _ligarModoArcAutomatico(silencioso: false);
+  void _dispararComandoWake(String comando) {
+    _wakeDebounceTimer?.cancel();
+    _wakeCmdDebounceTimer?.cancel();
+    _pausaWake = true;
+    pararPalavraChaveArc();
+    unawaited(_processarPergunta(comando));
   }
 
   void _acordarComArc() {
+    _wakeDebounceTimer?.cancel();
+    _wakeCmdDebounceTimer?.cancel();
     _pausaWake = true;
     _retomarWakeTimer?.cancel();
     pararPalavraChaveArc();
     final oi = saudacaoArc(_nomeLogado());
     setState(() {
-      _aba = 0;
+      _painelAberto = false;
+      _respostaAtual = null;
+      _parcial = '';
       _estado = _EstadoVisor.falando;
-      _erro = null;
-      _respostaAtual = ArcMensagem(minha: false, texto: oi, titulo: 'ARC ativo');
     });
     if (!_mudo) {
       falarVozArc(
         oi,
         aoTerminar: () {
           _pausaWake = false;
-          if (mounted) _tocarParaFalar();
+          if (mounted) _escutarPosSaudacao();
         },
       );
     } else {
       _pausaWake = false;
-      _tocarParaFalar();
+      _escutarPosSaudacao();
     }
-  }
-
-  void _tocarRostoOuMic() {
-    if (!_modoArcAutomatico && vozArcDisponivel) {
-      _modoArcAutomatico = true;
-    }
-    _tocarParaFalar();
   }
 
   void _pararTudo() {
+    _wakeDebounceTimer?.cancel();
+    _wakeCmdDebounceTimer?.cancel();
     pararComandoArc();
     pararFalaArc();
     _pausaWake = false;
     setState(() {
       _parcial = '';
-      _estado = _respostaAtual != null
-          ? _EstadoVisor.resposta
-          : (_modoArcAutomatico ? _EstadoVisor.ouvindoWake : _EstadoVisor.ocioso);
+      _estado = _respostaAtual != null ? _EstadoVisor.resposta : _EstadoVisor.ouvindoWake;
     });
     _retomarWakeSeAtivo();
   }
 
-  void _tocarParaFalar() {
-    if (!vozArcDisponivel) {
-      _abrirConfigSheet();
-      return;
-    }
-    if (_estado == _EstadoVisor.escutando || _estado == _EstadoVisor.falando) {
-      _pararTudo();
-      return;
-    }
-
+  void _escutarPosSaudacao() {
+    if (!vozArcDisponivel) return;
     _pausaWake = true;
     _retomarWakeTimer?.cancel();
     pararPalavraChaveArc();
     pararFalaArc();
     setState(() {
-      _aba = 0;
+      _painelAberto = false;
       _estado = _EstadoVisor.escutando;
       _parcial = '';
-      _erro = null;
     });
 
     escutarComandoArc(
@@ -321,8 +351,8 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
         _pausaWake = false;
         setState(() {
           _parcial = '';
-          _erro = msg;
-          _estado = _modoArcAutomatico ? _EstadoVisor.ouvindoWake : _EstadoVisor.ocioso;
+          _micBloqueado = msg.toLowerCase().contains('permita') || msg.toLowerCase().contains('nenhum microfone');
+          _estado = _respostaAtual != null ? _EstadoVisor.resposta : _EstadoVisor.ouvindoWake;
         });
         _retomarWakeSeAtivo();
       },
@@ -332,9 +362,7 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
         if (_estado == _EstadoVisor.escutando) {
           setState(() {
             _parcial = '';
-            _estado = _respostaAtual != null
-                ? _EstadoVisor.resposta
-                : (_modoArcAutomatico ? _EstadoVisor.ouvindoWake : _EstadoVisor.ocioso);
+            _estado = _respostaAtual != null ? _EstadoVisor.resposta : _EstadoVisor.ouvindoWake;
           });
           _retomarWakeSeAtivo();
         }
@@ -352,13 +380,15 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
       return;
     }
 
+    _wakeDebounceTimer?.cancel();
+    _wakeCmdDebounceTimer?.cancel();
     _pausaWake = true;
     pararPalavraChaveArc();
     pararComandoArc();
     setState(() {
-      _aba = 0;
+      _painelAberto = false;
+      _parcial = '';
       _estado = _EstadoVisor.pensando;
-      _erro = null;
     });
 
     final r = await responderComIaOuLocal(
@@ -435,7 +465,11 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
         _respostaAtual = ArcMensagem(minha: false, titulo: criada.codigo, texto: msgOk);
         _estado = _EstadoVisor.resposta;
       });
-      if (!_mudo) falarVozArc(msgOk, aoTerminar: _retomarWakeSeAtivo);
+      if (!_mudo) {
+        falarVozArc(msgOk, aoTerminar: _retomarWakeSeAtivo);
+      } else {
+        _retomarWakeSeAtivo();
+      }
     } catch (e) {
       final errTxt = e is StateError ? e.message : '$e';
       setState(() {
@@ -450,6 +484,7 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
       _respostaAtual = const ArcMensagem(minha: false, titulo: 'Cancelado', texto: 'Operação cancelada.');
       _estado = _EstadoVisor.resposta;
     });
+    _retomarWakeSeAtivo();
   }
 
   void _abrirConfigSheet() {
@@ -484,14 +519,13 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
                   ],
                 ),
                 const SizedBox(height: 8),
-
                 Row(
                   children: [
                     Expanded(
                       child: TextField(
                         controller: textoC,
                         style: const TextStyle(color: _txtPri, fontSize: 13),
-                        decoration: _darkInput('Perguntar por texto (ex.: Oi, ARC)...'),
+                        decoration: _darkInput('Testar comando (ex.: Oi, ARC)...'),
                         onSubmitted: (v) {
                           if (v.trim().isEmpty) return;
                           Navigator.pop(ctx);
@@ -514,7 +548,6 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
                 const SizedBox(height: 16),
                 const Divider(color: _bordaVisor),
                 const SizedBox(height: 10),
-
                 const Text('Gateway de Inteligência (IA)', style: TextStyle(color: _ciano, fontSize: 12, fontWeight: FontWeight.w800)),
                 const SizedBox(height: 6),
                 DropdownButtonFormField<ProvedorIaArc>(
@@ -564,11 +597,9 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
                   },
                   child: const Text('Salvar configuração de IA'),
                 ),
-
                 const SizedBox(height: 16),
                 const Divider(color: _bordaVisor),
                 const SizedBox(height: 10),
-
                 Text(
                   ref.read(bancoAtivoProvider) ? 'Logado no banco real: ${ref.read(usuarioProvider)?.nome ?? ''}' : 'Login no ArcSys (atual: Demonstração)',
                   style: const TextStyle(color: _ciano, fontSize: 12, fontWeight: FontWeight.w800),
@@ -666,116 +697,92 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
     final emBaixa = alertas.where((a) => a.tipo == TipoAlerta.semSaldo || a.tipo == TipoAlerta.abaixoMinimo).length;
     final pendentes = requisicoes.where((r) => !r.situacao.encerrada).length;
 
-    final modalCheia =
-        _estado == _EstadoVisor.escutando || _estado == _EstadoVisor.pensando || (_estado == _EstadoVisor.previa && _respostaAtual?.previa != null);
-
-    return Scaffold(
-      backgroundColor: const Color(0xFF060911),
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Carcaça exclusiva 240 x 284 (Waveshare ESP32-S3-Touch-LCD-1.83)
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF0E1626),
-                    borderRadius: BorderRadius.circular(34),
-                    border: Border.all(color: _bordaVisor, width: 3),
-                    boxShadow: const [BoxShadow(color: Color(0x88000000), blurRadius: 36, offset: Offset(0, 16))],
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 288,
-                        height: 340.8,
-                        child: FittedBox(
-                          fit: BoxFit.contain,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(20),
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _garantirEscutaAtivaSeBloqueada(),
+      child: Scaffold(
+        backgroundColor: const Color(0xFF060911),
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0B101B),
+                      borderRadius: BorderRadius.circular(34),
+                      border: Border.all(color: _bordaVisor, width: 2.5),
+                      boxShadow: const [BoxShadow(color: Color(0x88000000), blurRadius: 36, offset: Offset(0, 16))],
+                    ),
+                    child: SizedBox(
+                      width: 288,
+                      height: 340.8,
+                      child: FittedBox(
+                        fit: BoxFit.contain,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onVerticalDragStart: (_) => _dragDy = 0,
+                            onVerticalDragUpdate: (d) => _dragDy += d.delta.dy,
+                            onVerticalDragEnd: (d) {
+                              final v = d.primaryVelocity ?? 0;
+                              if (!_painelAberto && (v < -120 || _dragDy < -24)) {
+                                setState(() {
+                                  _painelAberto = true;
+                                  _aba = _aba == 0 ? 1 : _aba;
+                                });
+                              } else if (_painelAberto && (v > 120 || _dragDy > 24)) {
+                                setState(() => _painelAberto = false);
+                              } else if (!_painelAberto && _respostaAtual != null && _estado == _EstadoVisor.resposta && (v > 120 || _dragDy > 24)) {
+                                setState(() {
+                                  _respostaAtual = null;
+                                  _estado = _EstadoVisor.ouvindoWake;
+                                });
+                              }
+                            },
                             child: Container(
                               width: 240,
                               height: 284,
-                              color: _bgVisor,
-                              child: Column(
-                                children: [
-                                  _BarraStatus24px(
-                                    hora: _horaFormatada(),
-                                    online: bancoAtivo || _provedor == ProvedorIaArc.servidor || _modoArcAutomatico,
-                                    micAtivo: _modoArcAutomatico || _estado == _EstadoVisor.escutando,
-                                    mudo: _mudo,
-                                  ),
-                                  if (modalCheia)
-                                    Expanded(child: _buildOverlay(context))
-                                  else ...[
-                                    SizedBox(
-                                      height: 212,
-                                      width: 240,
-                                      child: _buildAba(cad, motor, emBaixa, pendentes, nomeVisor, hoje),
-                                    ),
-                                    _BarraAbas48px(
-                                      aba: _aba,
-                                      aoMudar: (i) => setState(() => _aba = i),
-                                    ),
-                                  ],
-                                ],
-                              ),
+                              color: _bgRostoPuro,
+                              child: _buildConteudo240x284(cad, motor, emBaixa, pendentes, nomeVisor, hoje, bancoAtivo),
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: _modoArcAutomatico ? _ciano : (bancoAtivo ? _verde : _ambar),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            'ARC 2.0 · ESP32-S3 240×284 · $nomeVisor',
-                            style: const TextStyle(color: _txtSec, fontSize: 11, fontWeight: FontWeight.w600),
-                          ),
-                        ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  // Controles externos discretos (fora da tela fisica 240x284)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: _mudo ? 'Ativar voz' : 'Silenciar voz',
+                        onPressed: () {
+                          setState(() => _mudo = !_mudo);
+                          salvarPrefArc('arc_mudo', _mudo ? '1' : '');
+                          if (_mudo) pararFalaArc();
+                        },
+                        icon: Icon(_mudo ? Icons.volume_off_rounded : Icons.volume_up_rounded, color: _txtSec.withValues(alpha: 0.65), size: 20),
+                      ),
+                      const SizedBox(width: 8),
+                      IconButton(
+                        tooltip: 'Login, IA 2.0 e texto',
+                        onPressed: _abrirConfigSheet,
+                        icon: Icon(
+                          Icons.tune_rounded,
+                          size: 20,
+                          color: _provedor != ProvedorIaArc.local ? _ciano : _txtSec.withValues(alpha: 0.65),
+                        ),
                       ),
                     ],
                   ),
-                ),
-                const SizedBox(height: 12),
-                // Controles externos discretos fora da tela fisica
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    IconButton(
-                      tooltip: _mudo ? 'Ativar voz' : 'Silenciar voz',
-                      onPressed: () {
-                        setState(() => _mudo = !_mudo);
-                        salvarPrefArc('arc_mudo', _mudo ? '1' : '');
-                        if (_mudo) pararFalaArc();
-                      },
-                      icon: Icon(_mudo ? Icons.volume_off_rounded : Icons.volume_up_rounded, color: _txtSec),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      tooltip: 'Login, IA 2.0 e texto',
-                      onPressed: _abrirConfigSheet,
-                      icon: Icon(
-                        Icons.tune_rounded,
-                        color: _provedor != ProvedorIaArc.local ? _ciano : _txtSec,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -783,64 +790,96 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
     );
   }
 
-  Widget _buildOverlay(BuildContext context) {
-    if (_estado == _EstadoVisor.escutando) {
-      return Padding(
-        padding: const EdgeInsets.all(12),
+  Widget _buildConteudo240x284(
+    Cadastros cad,
+    MotorEstoque motor,
+    int emBaixa,
+    int pendentes,
+    String nomeVisor,
+    DateTime hoje,
+    bool bancoAtivo,
+  ) {
+    // 1. Previa pendente de confirmacao
+    if (_estado == _EstadoVisor.previa && _respostaAtual?.previa != null) {
+      return Column(
+        children: [
+          _BarraStatus24px(
+            hora: _horaFormatada(),
+            online: bancoAtivo || _provedor == ProvedorIaArc.servidor || !_micBloqueado,
+            micAtivo: !_micBloqueado,
+            mudo: _mudo,
+          ),
+          Expanded(child: _buildConfirmacaoOverlay()),
+        ],
+      );
+    }
+
+    // 2. Painel completo revelado ao deslizar para cima
+    if (_painelAberto) {
+      return ColoredBox(
+        color: _bgVisor,
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const _BadgeEstado(icone: Icons.mic_rounded, texto: 'Ouvindo', cor: _erroCol),
-            InkWell(
-              onTap: _pararTudo,
-              borderRadius: BorderRadius.circular(22),
-              child: const _RostoRoboVisor(corOlho: _erroCol, piscando: false),
-            ),
-            Text(
-              _parcial.isNotEmpty ? _parcial : 'Pode falar agora...',
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: _txtPri, fontSize: 11, fontWeight: FontWeight.w600),
-            ),
-            SizedBox(
-              width: double.infinity,
-              height: 36,
-              child: OutlinedButton.icon(
-                onPressed: _pararTudo,
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: _erroCol,
-                  side: const BorderSide(color: _erroCol),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                ),
-                icon: const Icon(Icons.stop_rounded, size: 16),
-                label: const Text('Parar', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+            GestureDetector(
+              onTap: () => setState(() => _painelAberto = false),
+              child: _BarraStatus24px(
+                hora: _horaFormatada(),
+                online: bancoAtivo || _provedor == ProvedorIaArc.servidor || !_micBloqueado,
+                micAtivo: !_micBloqueado,
+                mudo: _mudo,
+                mostrarFechar: true,
               ),
             ),
-          ],
-        ),
-      );
-    }
-
-    if (_estado == _EstadoVisor.pensando) {
-      return Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const _BadgeEstado(icone: Icons.sync_rounded, texto: 'Pensando', cor: _ambar),
-            const SizedBox(height: 14),
-            const _RostoRoboVisor(corOlho: _ambar, piscando: true),
-            const SizedBox(height: 14),
-            Text(
-              _provedor == ProvedorIaArc.local ? 'Consultando ArcSys...' : 'Consultando ${_provedor.name.toUpperCase()}...',
-              style: const TextStyle(color: _txtPri, fontSize: 12, fontWeight: FontWeight.w700),
+            SizedBox(
+              height: 212,
+              width: 240,
+              child: _buildAba(cad, motor, emBaixa, pendentes, nomeVisor, hoje),
+            ),
+            _BarraAbas48px(
+              aba: _aba,
+              aoMudar: (i) => setState(() => _aba = i),
             ),
           ],
         ),
       );
     }
 
+    // 3. Resposta de voz chegando na tela quando solicitada
+    if (_estado == _EstadoVisor.resposta && _respostaAtual != null) {
+      return ColoredBox(
+        color: _bgVisor,
+        child: Column(
+          children: [
+            _BarraStatus24px(
+              hora: _horaFormatada(),
+              online: bancoAtivo || _provedor == ProvedorIaArc.servidor || !_micBloqueado,
+              micAtivo: !_micBloqueado,
+              mudo: _mudo,
+            ),
+            Expanded(child: _buildCardResposta(_respostaAtual!)),
+          ],
+        ),
+      );
+    }
+
+    // 4. Modo padrao: SOMENTE o rostinho animado (Alexa sempre escutando "ARC")
+    return _TelaRostoPuro(
+      key: const Key('arc_rosto_puro'),
+      estado: _estado,
+      piscando: _piscando,
+      bocaAberta: _bocaFalandoAberta,
+      olhar: _olhar,
+      parcial: _parcial,
+      micBloqueado: _micBloqueado,
+      onLiberarMic: () => _iniciarEscutaWake(silencioso: false),
+      onSubirPainel: () => setState(() {
+        _painelAberto = true;
+        _aba = _aba == 0 ? 1 : _aba;
+      }),
+    );
+  }
+
+  Widget _buildConfirmacaoOverlay() {
     final prev = _respostaAtual!.previa!;
     return Padding(
       padding: const EdgeInsets.all(10),
@@ -913,32 +952,8 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
     );
   }
 
-  Widget _buildAba(
-    Cadastros cad,
-    MotorEstoque motor,
-    int emBaixa,
-    int pendentes,
-    String nomeVisor,
-    DateTime hoje,
-  ) {
-    switch (_aba) {
-      case 1:
-        return _buildAbaDados(cad, motor, emBaixa, pendentes, hoje);
-      case 2:
-        return _buildAbaQr(nomeVisor);
-      case 3:
-        return _buildAbaMenu();
-      case 0:
-      default:
-        return _buildAbaArc(nomeVisor);
-    }
-  }
-
-  Widget _buildAbaArc(String nomeVisor) {
-    if (_respostaAtual != null && (_estado == _EstadoVisor.resposta || _estado == _EstadoVisor.falando)) {
-      final msg = _respostaAtual!;
-      return Padding(
-        padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+  Widget _buildCardResposta(ArcMensagem msg) => Padding(
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -960,7 +975,7 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
                   ),
               ],
             ),
-            const SizedBox(height: 5),
+            const SizedBox(height: 6),
             Expanded(
               child: SingleChildScrollView(
                 child: Column(
@@ -992,14 +1007,14 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
                       ),
                       const SizedBox(height: 6),
                     ],
-                    Text(msg.texto, style: const TextStyle(color: _txtPri, fontSize: 12, height: 1.3)),
+                    Text(msg.texto, style: const TextStyle(color: _txtPri, fontSize: 12, height: 1.32)),
                     if (msg.qr != null) ...[
                       const SizedBox(height: 8),
                       Center(
                         child: Container(
                           padding: const EdgeInsets.all(6),
                           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(8)),
-                          child: QrImageView(data: msg.qr!.payload, size: 84, backgroundColor: Colors.white),
+                          child: QrImageView(data: msg.qr!.payload, size: 96, backgroundColor: Colors.white),
                         ),
                       ),
                     ] else if (msg.grafico != null && msg.grafico!.barras.isNotEmpty) ...[
@@ -1007,7 +1022,7 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
                       _MiniGraficoVisor(barras: msg.grafico!.barras),
                     ] else if (msg.linhas.isNotEmpty) ...[
                       const SizedBox(height: 6),
-                      for (final l in msg.linhas.take(3))
+                      for (final l in msg.linhas.take(4))
                         Padding(
                           padding: const EdgeInsets.only(bottom: 3),
                           child: Row(
@@ -1023,65 +1038,67 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
                 ),
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             if (msg.relatorio != null) ...[
               Row(
                 children: [
                   Expanded(
                     child: SizedBox(
-                      height: 28,
+                      height: 30,
                       child: FilledButton(
                         onPressed: () {
                           final rep = msg.relatorio!;
                           abrirPdfRelatorio(rep.titulo, rep.subtitulo, rep.colunas, rep.linhas, [for (final k in rep.kpis) (label: k.label, value: k.value)]);
                         },
                         style: FilledButton.styleFrom(backgroundColor: _ciano, foregroundColor: _bgVisor, padding: EdgeInsets.zero),
-                        child: const Text('Baixar PDF', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800)),
+                        child: const Text('Baixar PDF', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800)),
                       ),
                     ),
                   ),
                   const SizedBox(width: 5),
                   Expanded(
                     child: SizedBox(
-                      height: 28,
+                      height: 30,
                       child: OutlinedButton(
                         onPressed: () => baixarExcelCsv(msg.relatorio!.titulo, msg.relatorio!.colunas, msg.relatorio!.linhas),
                         style: OutlinedButton.styleFrom(foregroundColor: _txtPri, side: const BorderSide(color: _bordaVisor), padding: EdgeInsets.zero),
-                        child: const Text('Excel', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                        child: const Text('Excel', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 5),
             ],
             Row(
               children: [
-                Expanded(
-                  child: SizedBox(
-                    height: 30,
-                    child: FilledButton.icon(
-                      onPressed: _tocarParaFalar,
-                      style: FilledButton.styleFrom(backgroundColor: _cardVisor, foregroundColor: _ciano, padding: EdgeInsets.zero),
-                      icon: Icon(_estado == _EstadoVisor.falando ? Icons.stop_rounded : Icons.mic_rounded, size: 14),
-                      label: Text(_estado == _EstadoVisor.falando ? 'Parar' : 'Falar', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                const Expanded(
+                  child: Text('Diga "ARC"...', style: TextStyle(color: _txtSec, fontSize: 10, fontWeight: FontWeight.w600)),
+                ),
+                if (_estado == _EstadoVisor.falando) ...[
+                  SizedBox(
+                    height: 28,
+                    child: OutlinedButton(
+                      onPressed: _pararTudo,
+                      style: OutlinedButton.styleFrom(foregroundColor: _erroCol, side: const BorderSide(color: _erroCol), padding: const EdgeInsets.symmetric(horizontal: 10)),
+                      child: const Text('Parar', style: TextStyle(fontSize: 10)),
                     ),
                   ),
-                ),
-                const SizedBox(width: 5),
+                  const SizedBox(width: 6),
+                ],
                 SizedBox(
-                  height: 30,
+                  height: 28,
                   child: OutlinedButton(
                     onPressed: () => setState(() {
                       _respostaAtual = null;
-                      _estado = _modoArcAutomatico ? _EstadoVisor.ouvindoWake : _EstadoVisor.ocioso;
+                      _estado = _EstadoVisor.ouvindoWake;
                     }),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: _txtSec,
+                      foregroundColor: _ciano,
                       side: const BorderSide(color: _bordaVisor),
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                     ),
-                    child: const Text('Robô', style: TextStyle(fontSize: 10.5)),
+                    child: const Text('Rosto', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
                   ),
                 ),
               ],
@@ -1089,59 +1106,67 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
           ],
         ),
       );
+
+  Widget _buildAba(
+    Cadastros cad,
+    MotorEstoque motor,
+    int emBaixa,
+    int pendentes,
+    String nomeVisor,
+    DateTime hoje,
+  ) {
+    switch (_aba) {
+      case 1:
+        return _buildAbaDados(cad, motor, emBaixa, pendentes, hoje);
+      case 2:
+        return _buildAbaQr(nomeVisor);
+      case 3:
+        return _buildAbaMenu();
+      case 0:
+      default:
+        return _buildAbaArcResumo(nomeVisor);
     }
+  }
 
-    final corEstado = _erro != null ? _erroCol : (_modoArcAutomatico ? _verde : _ciano);
-    final labelEstado = _erro != null ? 'Erro' : (_modoArcAutomatico ? 'Ouvindo ARC' : 'Pronto');
-    final iconeEstado = _erro != null ? Icons.error_outline_rounded : (_modoArcAutomatico ? Icons.hearing_rounded : Icons.check_circle_outline_rounded);
-
+  Widget _buildAbaArcResumo(String nomeVisor) {
+    if (_respostaAtual != null) {
+      return _buildCardResposta(_respostaAtual!);
+    }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Flexible(
-                child: Text(
-                  'Olá, $nomeVisor',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: _txtSec, fontSize: 11, fontWeight: FontWeight.w700),
-                ),
-              ),
-              InkWell(
-                onTap: _alternarModoArc,
-                borderRadius: BorderRadius.circular(10),
-                child: _BadgeEstado(icone: iconeEstado, texto: labelEstado, cor: corEstado),
+              Text('Olá, $nomeVisor', style: const TextStyle(color: _txtSec, fontSize: 11, fontWeight: FontWeight.w700)),
+              _BadgeEstado(
+                icone: _micBloqueado ? Icons.mic_off_rounded : Icons.hearing_rounded,
+                texto: _micBloqueado ? 'Liberar mic' : 'Ouvindo ARC',
+                cor: _micBloqueado ? _ambar : _verde,
               ),
             ],
           ),
-          InkWell(
-            onTap: _tocarRostoOuMic,
-            borderRadius: BorderRadius.circular(22),
-            child: _RostoRoboVisor(corOlho: _ciano, piscando: _piscando),
+          _OlhosBocaWidget(
+            cor: _ciano,
+            piscando: _piscando,
+            olhar: _olhar,
+            bocaModo: _BocaModo.sorriso,
+            larguraOlho: 22,
+            alturaOlho: 30,
+            espacoOlhos: 34,
           ),
           SizedBox(
-            width: double.infinity,
-            height: 36,
-            child: FilledButton.icon(
-              onPressed: _tocarRostoOuMic,
-              style: FilledButton.styleFrom(
-                backgroundColor: _cardVisor,
+            height: 30,
+            child: OutlinedButton(
+              onPressed: () => setState(() => _painelAberto = false),
+              style: OutlinedButton.styleFrom(
                 foregroundColor: _ciano,
                 side: const BorderSide(color: _bordaVisor),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
               ),
-              icon: const Icon(Icons.mic_rounded, size: 16),
-              label: Text(
-                _erro != null ? 'Tentar falar' : 'Toque para falar',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-              ),
+              child: const Text('Só rosto', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
             ),
           ),
         ],
@@ -1300,7 +1325,7 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
           Expanded(
             child: Center(
               child: Container(
-                padding: const EdgeInsets.all(10), // Quiet zone de alto contraste
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10)),
                 child: QrImageView(
                   data: qr.payload,
@@ -1329,12 +1354,12 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
       ('PDF Transf.', Icons.picture_as_pdf_rounded, () => unawaited(_processarPergunta('Gerar relatório em PDF das transferências'))),
       ('PDF Baixa', Icons.warning_amber_rounded, () => unawaited(_processarPergunta('Gerar relatório em PDF dos materiais em baixa'))),
       ('Cotação', Icons.shopping_cart_checkout_rounded, () => unawaited(_processarPergunta('Qual material está em baixa no momento e precisa de cotação?'))),
+      ('Saídas hoje', Icons.output_rounded, () => unawaited(_processarPergunta('Quantas luvas saíram hoje do estoque? Foram dadas baixas?'))),
       (_mudo ? 'Sem voz' : 'Com voz', _mudo ? Icons.volume_off_rounded : Icons.volume_up_rounded, () {
         setState(() => _mudo = !_mudo);
         salvarPrefArc('arc_mudo', _mudo ? '1' : '');
         if (_mudo) pararFalaArc();
       }),
-      (_modoArcAutomatico ? 'ARC Auto' : 'Toque mic', Icons.hearing_rounded, _alternarModoArc),
       ('IA / Login', Icons.tune_rounded, _abrirConfigSheet),
     ];
 
@@ -1424,18 +1449,268 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
   }
 }
 
+enum _BocaModo { sorriso, atenta, falando, pensando }
+
+class _TelaRostoPuro extends StatelessWidget {
+  const _TelaRostoPuro({
+    super.key,
+    required this.estado,
+    required this.piscando,
+    required this.bocaAberta,
+    required this.olhar,
+    required this.parcial,
+    required this.micBloqueado,
+    required this.onLiberarMic,
+    required this.onSubirPainel,
+  });
+
+  final _EstadoVisor estado;
+  final bool piscando;
+  final bool bocaAberta;
+  final Alignment olhar;
+  final String parcial;
+  final bool micBloqueado;
+  final VoidCallback onLiberarMic;
+  final VoidCallback onSubirPainel;
+
+  @override
+  Widget build(BuildContext context) {
+    final cor = switch (estado) {
+      _EstadoVisor.escutando => _verde,
+      _EstadoVisor.pensando => _ambar,
+      _ => _ciano,
+    };
+    final bocaModo = switch (estado) {
+      _EstadoVisor.escutando => _BocaModo.atenta,
+      _EstadoVisor.pensando => _BocaModo.pensando,
+      _EstadoVisor.falando => bocaAberta ? _BocaModo.falando : _BocaModo.atenta,
+      _ => _BocaModo.sorriso,
+    };
+    final olhoAlvo = estado == _EstadoVisor.pensando ? const Alignment(0.35, -0.25) : olhar;
+
+    return ColoredBox(
+      color: _bgRostoPuro,
+      child: Stack(
+        children: [
+        Center(
+          child: _OlhosBocaWidget(
+            cor: cor,
+            piscando: piscando && estado != _EstadoVisor.escutando,
+            olhar: olhoAlvo,
+            bocaModo: bocaModo,
+            larguraOlho: estado == _EstadoVisor.escutando ? 36 : 32,
+            alturaOlho: estado == _EstadoVisor.escutando ? 46 : 42,
+            espacoOlhos: 44,
+          ),
+        ),
+        if (parcial.isNotEmpty)
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 24,
+            child: Text(
+              parcial,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: _txtPri.withValues(alpha: 0.78), fontSize: 10.5, fontWeight: FontWeight.w600),
+            ),
+          )
+        else if (micBloqueado)
+          Positioned(
+            left: 24,
+            right: 24,
+            bottom: 22,
+            child: GestureDetector(
+              onTap: onLiberarMic,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: _ambar.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: _ambar.withValues(alpha: 0.4)),
+                ),
+                child: const Text(
+                  'Toque para liberar mic',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: _ambar, fontSize: 9.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ),
+        // Tracinho discreto na borda inferior (arraste para cima ou toque no desktop)
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 4,
+          child: Center(
+            child: GestureDetector(
+              key: const Key('arc_grabber_subir'),
+              behavior: HitTestBehavior.opaque,
+              onTap: onSubirPainel,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 6),
+                child: Container(
+                  width: 32,
+                  height: 3.5,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF334155),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+      ),
+    );
+  }
+}
+
+class _OlhosBocaWidget extends StatelessWidget {
+  const _OlhosBocaWidget({
+    required this.cor,
+    required this.piscando,
+    required this.olhar,
+    required this.bocaModo,
+    required this.larguraOlho,
+    required this.alturaOlho,
+    required this.espacoOlhos,
+  });
+
+  final Color cor;
+  final bool piscando;
+  final Alignment olhar;
+  final _BocaModo bocaModo;
+  final double larguraOlho;
+  final double alturaOlho;
+  final double espacoOlhos;
+
+  @override
+  Widget build(BuildContext context) => AnimatedAlign(
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment(olhar.x * 0.25, olhar.y * 0.25),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _OlhoWidget(cor: cor, piscando: piscando, largura: larguraOlho, altura: alturaOlho),
+                SizedBox(width: espacoOlhos),
+                _OlhoWidget(cor: cor, piscando: piscando, largura: larguraOlho, altura: alturaOlho),
+              ],
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: 54,
+              height: 16,
+              child: CustomPaint(painter: _BocaExpressivaPainter(cor: cor, modo: bocaModo)),
+            ),
+          ],
+        ),
+      );
+}
+
+class _OlhoWidget extends StatelessWidget {
+  const _OlhoWidget({
+    required this.cor,
+    required this.piscando,
+    required this.largura,
+    required this.altura,
+  });
+
+  final Color cor;
+  final bool piscando;
+  final double largura;
+  final double altura;
+
+  @override
+  Widget build(BuildContext context) => AnimatedContainer(
+        duration: const Duration(milliseconds: 110),
+        width: largura,
+        height: piscando ? 4 : altura,
+        decoration: BoxDecoration(
+          color: cor,
+          borderRadius: BorderRadius.circular(largura / 2),
+          boxShadow: [BoxShadow(color: cor.withValues(alpha: 0.48), blurRadius: 16, spreadRadius: 1)],
+        ),
+      );
+}
+
+class _BocaExpressivaPainter extends CustomPainter {
+  const _BocaExpressivaPainter({required this.cor, required this.modo});
+
+  final Color cor;
+  final _BocaModo modo;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = cor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.2
+      ..strokeCap = StrokeCap.round;
+
+    switch (modo) {
+      case _BocaModo.sorriso:
+        final path = Path()
+          ..moveTo(6, 4)
+          ..quadraticBezierTo(size.width / 2, size.height + 2, size.width - 6, 4);
+        canvas.drawPath(path, p);
+        break;
+      case _BocaModo.atenta:
+        final rect = RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(size.width / 2, size.height / 2), width: 18, height: 8),
+          const Radius.circular(4),
+        );
+        canvas.drawRRect(rect, p);
+        break;
+      case _BocaModo.falando:
+        final fill = Paint()
+          ..color = cor
+          ..style = PaintingStyle.fill;
+        final rect = RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(size.width / 2, size.height / 2), width: 22, height: 13),
+          const Radius.circular(6),
+        );
+        canvas.drawRRect(rect, fill);
+        break;
+      case _BocaModo.pensando:
+        final path = Path();
+        for (var x = 8.0; x <= size.width - 8; x += 2.0) {
+          final y = size.height / 2 + math.sin((x - 8) * 0.25) * 2.5;
+          if (x == 8.0) {
+            path.moveTo(x, y);
+          } else {
+            path.lineTo(x, y);
+          }
+        }
+        canvas.drawPath(path, p);
+        break;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _BocaExpressivaPainter old) => old.cor != cor || old.modo != modo;
+}
+
 class _BarraStatus24px extends StatelessWidget {
   const _BarraStatus24px({
     required this.hora,
     required this.online,
     required this.micAtivo,
     required this.mudo,
+    this.mostrarFechar = false,
   });
 
   final String hora;
   final bool online;
   final bool micAtivo;
   final bool mudo;
+  final bool mostrarFechar;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1445,6 +1720,10 @@ class _BarraStatus24px extends StatelessWidget {
         child: Row(
           children: [
             Text(hora, style: const TextStyle(color: _txtPri, fontSize: 10.5, fontWeight: FontWeight.w800)),
+            if (mostrarFechar) ...[
+              const SizedBox(width: 6),
+              const Icon(Icons.keyboard_arrow_down_rounded, size: 15, color: _txtSec),
+            ],
             const Spacer(),
             if (micAtivo)
               const Padding(
@@ -1540,79 +1819,6 @@ class _BadgeEstado extends StatelessWidget {
           ],
         ),
       );
-}
-
-class _RostoRoboVisor extends StatelessWidget {
-  const _RostoRoboVisor({required this.corOlho, required this.piscando});
-
-  final Color corOlho;
-  final bool piscando;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        width: 172,
-        height: 102,
-        decoration: BoxDecoration(
-          color: _cardVisor,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: corOlho.withValues(alpha: .55), width: 2),
-          boxShadow: [BoxShadow(color: corOlho.withValues(alpha: .18), blurRadius: 16)],
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 110),
-                  width: 22,
-                  height: piscando ? 4 : 28,
-                  decoration: BoxDecoration(
-                    color: corOlho,
-                    borderRadius: BorderRadius.circular(11),
-                    boxShadow: [BoxShadow(color: corOlho.withValues(alpha: .55), blurRadius: 8)],
-                  ),
-                ),
-                const SizedBox(width: 34),
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 110),
-                  width: 22,
-                  height: piscando ? 4 : 28,
-                  decoration: BoxDecoration(
-                    color: corOlho,
-                    borderRadius: BorderRadius.circular(11),
-                    boxShadow: [BoxShadow(color: corOlho.withValues(alpha: .55), blurRadius: 8)],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            SizedBox(width: 42, height: 10, child: CustomPaint(painter: _SorrisoPainter(corOlho))),
-          ],
-        ),
-      );
-}
-
-class _SorrisoPainter extends CustomPainter {
-  const _SorrisoPainter(this.cor);
-  final Color cor;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = Paint()
-      ..color = cor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
-      ..strokeCap = StrokeCap.round;
-    final path = Path()
-      ..moveTo(4, 2)
-      ..quadraticBezierTo(size.width / 2, size.height + 2, size.width - 4, 2);
-    canvas.drawPath(path, p);
-  }
-
-  @override
-  bool shouldRepaint(covariant _SorrisoPainter old) => old.cor != cor;
 }
 
 class _KpiMini240 extends StatelessWidget {
