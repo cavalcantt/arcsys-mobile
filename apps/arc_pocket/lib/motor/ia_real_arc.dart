@@ -8,10 +8,12 @@ import 'package:nucleo_ui/nucleo_ui.dart' show Formato;
 import 'motor_arc.dart';
 
 enum ProvedorIaArc {
-  local('Regras locais (grátis)'),
-  groq('Groq · Llama 3.3 (chave grátis)'),
-  gemini('Gemini · Google AI Studio (chave grátis)'),
-  servidor('Servidor Pocket AI');
+  local('Regras locais (demo/offline)'),
+  servidor('Servidor ARC Core 2.0'),
+  muse('Muse Spark 1.3 · Meta API'),
+  claude('Claude Sonnet · Anthropic'),
+  groq('Groq · GPT-OSS / Llama'),
+  gemini('Gemini · Google AI Studio');
 
   const ProvedorIaArc(this.rotulo);
   final String rotulo;
@@ -117,6 +119,7 @@ ArcResposta? _converterJsonIa(
   required List<AlertaEstoque> alertas,
   required List<RequisicaoEstoque> requisicoes,
   required DateTime hoje,
+  String? provedorUsado,
 }) {
   final acao = '${j['acao'] ?? 'responder'}'.trim();
   final fala = '${j['fala'] ?? ''}'.trim();
@@ -125,19 +128,32 @@ ArcResposta? _converterJsonIa(
   final qtd = j['quantidade'] is num ? (j['quantidade'] as num).toDouble() : double.tryParse('${j['quantidade'] ?? ''}');
   final dest = j['destino'] == null ? '' : '${j['destino']}'.trim();
 
-  ArcResposta delegar(String sintaxe) => processarPerguntaArc(
-    texto: sintaxe,
-    nomeUsuario: nomeUsuario,
-    cadastros: cadastros,
-    motor: motor,
-    alertas: alertas,
-    requisicoes: requisicoes,
-    hoje: hoje,
-  );
+  ArcResposta delegar(String sintaxe) {
+    final r = processarPerguntaArc(
+      texto: sintaxe,
+      nomeUsuario: nomeUsuario,
+      cadastros: cadastros,
+      motor: motor,
+      alertas: alertas,
+      requisicoes: requisicoes,
+      hoje: hoje,
+    );
+    return ArcResposta(
+      titulo: r.titulo,
+      texto: r.texto,
+      kpis: r.kpis,
+      linhas: r.linhas,
+      grafico: r.grafico,
+      qr: r.qr,
+      relatorio: r.relatorio,
+      previa: r.previa,
+      provedorUsado: provedorUsado,
+    );
+  }
 
   switch (acao) {
     case 'fora_do_sistema':
-      return const ArcResposta(titulo: 'Fora do sistema', texto: mensagemForaDoSistema);
+      return ArcResposta(titulo: 'Fora do sistema', texto: mensagemForaDoSistema, provedorUsado: provedorUsado);
     case 'pdf_transferencias':
       return delegar('gerar relatório em pdf das transferências');
     case 'pdf_movimentacoes':
@@ -178,6 +194,99 @@ ArcResposta? _converterJsonIa(
     texto: fala,
     kpis: kpis,
     linhas: linhas,
+    provedorUsado: provedorUsado,
+  );
+}
+
+Future<ArcResposta?> _chamarChatCompletionsOpenAI({
+  required String url,
+  required String apiKey,
+  required String model,
+  required String pergunta,
+  required Map<String, dynamic> ctx,
+  required String? nomeUsuario,
+  required Cadastros cadastros,
+  required MotorEstoque motor,
+  required List<AlertaEstoque> alertas,
+  required List<RequisicaoEstoque> requisicoes,
+  required DateTime hoje,
+  required String providerName,
+}) async {
+  final resp = await http
+      .post(
+        Uri.parse(url),
+        headers: {
+          'Authorization': 'Bearer ${apiKey.trim()}',
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode({
+          'model': model,
+          'temperature': 0.2,
+          'response_format': {'type': 'json_object'},
+          'messages': [
+            {'role': 'system', 'content': _promptSistema(ctx)},
+            {'role': 'user', 'content': pergunta},
+          ],
+        }),
+      )
+      .timeout(const Duration(seconds: 15));
+  if (resp.statusCode != 200) return null;
+  final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
+  final content = (body['choices'] as List?)?.firstOrNull?['message']?['content'] as String?;
+  if (content == null || content.isEmpty) return null;
+  final parsed = jsonDecode(content) as Map<String, dynamic>;
+  return _converterJsonIa(
+    parsed,
+    nomeUsuario: nomeUsuario,
+    cadastros: cadastros,
+    motor: motor,
+    alertas: alertas,
+    requisicoes: requisicoes,
+    hoje: hoje,
+    provedorUsado: providerName,
+  );
+}
+
+ArcResposta? _parseRespostaServidorV2(Map<String, dynamic> body) {
+  final disp = body['display'] as Map<String, dynamic>?;
+  if (disp == null) return null;
+  final chartRaw = disp['chart'] as Map<String, dynamic>?;
+  final qrRaw = disp['qr'] as Map<String, dynamic>?;
+  return ArcResposta(
+    titulo: disp['title'] as String? ?? 'ARC',
+    texto: '${body['speech_text'] ?? ''}',
+    provedorUsado: body['provider_used'] as String?,
+    avisoContingencia: body['contingency_notice'] as String?,
+    kpis: [
+      for (final k in (disp['kpis'] as List? ?? const []))
+        ArcKpi(label: '${k['label'] ?? ''}', value: '${k['value'] ?? ''}', emphasis: '${k['emphasis'] ?? 'normal'}'),
+    ],
+    linhas: [
+      for (final l in (disp['lines'] as List? ?? const []))
+        ArcLinha(titulo: '${l['titulo'] ?? ''}', detalhe: '${l['detalhe'] ?? ''}'),
+    ],
+    grafico: chartRaw == null
+        ? null
+        : ArcGrafico(
+            titulo: '${chartRaw['titulo'] ?? 'Gráfico'}',
+            barras: [
+              for (final b in (chartRaw['barras'] as List? ?? const []))
+                ArcBarra(
+                  label: '${b['label'] ?? ''}',
+                  value: (b['value'] as num?)?.toDouble() ?? 0,
+                  displayValue: '${b['display_value'] ?? ''}',
+                  emphasis: '${b['emphasis'] ?? 'normal'}',
+                ),
+            ],
+          ),
+    qr: qrRaw == null
+        ? null
+        : ArcQr(
+            titulo: '${qrRaw['titulo'] ?? 'QR Code'}',
+            subtitulo: '${qrRaw['subtitulo'] ?? ''}',
+            payload: '${qrRaw['payload'] ?? ''}',
+            codigo: qrRaw['codigo'] as String?,
+          ),
   );
 }
 
@@ -196,44 +305,91 @@ Future<ArcResposta> responderComIaOuLocal({
 }) async {
   final wake = interpretarPalavraChaveArc(texto);
   if (wake.detectou && wake.comando.isEmpty) {
-    return ArcResposta(titulo: 'ARC ativo', texto: saudacaoArc(nomeUsuario));
+    return ArcResposta(titulo: 'ARC ativo', texto: saudacaoArc(nomeUsuario), provedorUsado: 'local');
   }
   final pergunta = wake.detectou ? wake.comando : texto.trim();
 
   if (provedor == ProvedorIaArc.servidor && servidorUrl.trim().isNotEmpty) {
+    final base = servidorUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final headers = {
+      'Authorization': 'Bearer ${accessToken ?? 'demo'}',
+      'Content-Type': 'application/json',
+    };
     try {
-      final resp = await http
+      final respV2 = await http
           .post(
-            Uri.parse('${servidorUrl.trim().replaceAll(RegExp(r'/+$'), '')}/v1/turn'),
-            headers: {
-              'Authorization': 'Bearer ${accessToken ?? 'demo'}',
-              'Content-Type': 'application/json',
-            },
+            Uri.parse('$base/v2/agent/turn'),
+            headers: headers,
             body: jsonEncode({'text': pergunta, 'want_audio': false}),
           )
-          .timeout(const Duration(seconds: 12));
-      if (resp.statusCode == 200) {
-        final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
-        final at = body['assistant_text'] as Map<String, dynamic>?;
-        if (at != null) {
-          return ArcResposta(
-            titulo: at['display_title'] as String? ?? 'ARC',
-            texto: '${at['speech_text'] ?? ''}',
-            kpis: [
-              for (final k in (at['kpis'] as List? ?? const []))
-                ArcKpi(label: '${k['label'] ?? ''}', value: '${k['value'] ?? ''}', emphasis: '${k['emphasis'] ?? 'normal'}'),
-            ],
-            linhas: [
-              for (final l in (at['display_lines'] as List? ?? const []))
-                ArcLinha(titulo: '${l['titulo'] ?? ''}', detalhe: '${l['detalhe'] ?? ''}'),
-            ],
-          );
+          .timeout(const Duration(seconds: 15));
+      if (respV2.statusCode == 200) {
+        final body = jsonDecode(utf8.decode(respV2.bodyBytes)) as Map<String, dynamic>;
+        final parsed = _parseRespostaServidorV2(body);
+        if (parsed != null) return parsed;
+      } else if (respV2.statusCode == 404) {
+        final respV1 = await http
+            .post(
+              Uri.parse('$base/v1/turn'),
+              headers: headers,
+              body: jsonEncode({'text': pergunta, 'want_audio': false}),
+            )
+            .timeout(const Duration(seconds: 12));
+        if (respV1.statusCode == 200) {
+          final body = jsonDecode(utf8.decode(respV1.bodyBytes)) as Map<String, dynamic>;
+          final at = body['assistant_text'] as Map<String, dynamic>?;
+          if (at != null) {
+            return ArcResposta(
+              titulo: at['display_title'] as String? ?? 'ARC',
+              texto: '${at['speech_text'] ?? ''}',
+              provedorUsado: 'servidor_v1',
+              kpis: [
+                for (final k in (at['kpis'] as List? ?? const []))
+                  ArcKpi(label: '${k['label'] ?? ''}', value: '${k['value'] ?? ''}', emphasis: '${k['emphasis'] ?? 'normal'}'),
+              ],
+              linhas: [
+                for (final l in (at['display_lines'] as List? ?? const []))
+                  ArcLinha(titulo: '${l['titulo'] ?? ''}', detalhe: '${l['detalhe'] ?? ''}'),
+              ],
+            );
+          }
         }
       }
     } catch (_) {}
   }
 
-  if (provedor == ProvedorIaArc.groq && apiKey.trim().isNotEmpty) {
+  if (apiKey.trim().isNotEmpty &&
+      (provedor == ProvedorIaArc.muse || provedor == ProvedorIaArc.groq)) {
+    try {
+      final ctx = _montarContextoArcSys(
+        nomeUsuario: nomeUsuario,
+        cadastros: cadastros,
+        motor: motor,
+        alertas: alertas,
+        requisicoes: requisicoes,
+        hoje: hoje,
+      );
+      final conv = await _chamarChatCompletionsOpenAI(
+        url: provedor == ProvedorIaArc.muse
+            ? 'https://api.meta.ai/v1/chat/completions'
+            : 'https://api.groq.com/openai/v1/chat/completions',
+        apiKey: apiKey,
+        model: provedor == ProvedorIaArc.muse ? 'muse-spark-1.3' : 'llama-3.3-70b-versatile',
+        pergunta: pergunta,
+        ctx: ctx,
+        nomeUsuario: nomeUsuario,
+        cadastros: cadastros,
+        motor: motor,
+        alertas: alertas,
+        requisicoes: requisicoes,
+        hoje: hoje,
+        providerName: provedor.name,
+      );
+      if (conv != null) return conv;
+    } catch (_) {}
+  }
+
+  if (provedor == ProvedorIaArc.claude && apiKey.trim().isNotEmpty) {
     try {
       final ctx = _montarContextoArcSys(
         nomeUsuario: nomeUsuario,
@@ -245,17 +401,17 @@ Future<ArcResposta> responderComIaOuLocal({
       );
       final resp = await http
           .post(
-            Uri.parse('https://api.groq.com/openai/v1/chat/completions'),
+            Uri.parse('https://api.anthropic.com/v1/messages'),
             headers: {
-              'Authorization': 'Bearer ${apiKey.trim()}',
+              'x-api-key': apiKey.trim(),
+              'anthropic-version': '2023-06-01',
               'Content-Type': 'application/json',
             },
             body: jsonEncode({
-              'model': 'llama-3.3-70b-versatile',
-              'temperature': 0.2,
-              'response_format': {'type': 'json_object'},
+              'model': 'claude-sonnet-4-20250514',
+              'max_tokens': 700,
+              'system': _promptSistema(ctx),
               'messages': [
-                {'role': 'system', 'content': _promptSistema(ctx)},
                 {'role': 'user', 'content': pergunta},
               ],
             }),
@@ -263,9 +419,9 @@ Future<ArcResposta> responderComIaOuLocal({
           .timeout(const Duration(seconds: 15));
       if (resp.statusCode == 200) {
         final body = jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
-        final content = (body['choices'] as List?)?.firstOrNull?['message']?['content'] as String?;
-        if (content != null && content.isNotEmpty) {
-          final parsed = jsonDecode(content) as Map<String, dynamic>;
+        final txt = ((body['content'] as List?)?.firstWhere((b) => b['type'] == 'text', orElse: () => null))?['text'] as String?;
+        if (txt != null && txt.isNotEmpty) {
+          final parsed = jsonDecode(txt) as Map<String, dynamic>;
           final conv = _converterJsonIa(
             parsed,
             nomeUsuario: nomeUsuario,
@@ -274,6 +430,7 @@ Future<ArcResposta> responderComIaOuLocal({
             alertas: alertas,
             requisicoes: requisicoes,
             hoje: hoje,
+            provedorUsado: 'claude',
           );
           if (conv != null) return conv;
         }
@@ -325,6 +482,7 @@ Future<ArcResposta> responderComIaOuLocal({
             alertas: alertas,
             requisicoes: requisicoes,
             hoje: hoje,
+            provedorUsado: 'gemini',
           );
           if (conv != null) return conv;
         }

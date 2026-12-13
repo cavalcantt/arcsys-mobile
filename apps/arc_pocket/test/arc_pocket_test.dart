@@ -56,27 +56,34 @@ void main() {
     expect(pdf.relatorio!.colunas, contains('Origem'));
   });
 
-  testWidgets('ArcPocketApp renderiza exclusivamente a telinha 240x284 sem overflow', (tester) async {
+  testWidgets('ArcPocketApp renderiza exclusivamente a telinha 240x284 v2.0 sem overflow', (tester) async {
     await tester.pumpWidget(const ProviderScope(child: ArcPocketApp(buscarClima: false)));
     await tester.pump();
 
-    expect(find.text('ESP32-S3 · 240×284 · Gestor'), findsOneWidget);
+    expect(find.text('ARC 2.0 · ESP32-S3 240×284 · Gestor'), findsOneWidget);
     expect(find.text('Olá, Gestor'), findsOneWidget);
-    expect(find.text('Estoque'), findsOneWidget);
-    expect(find.text('Relógio'), findsOneWidget);
+    expect(find.text('Toque para falar'), findsOneWidget);
+    expect(find.text('ARC'), findsOneWidget);
+    expect(find.text('Dados'), findsOneWidget);
+    expect(find.text('QR'), findsOneWidget);
     expect(find.text('Menu'), findsOneWidget);
 
-    await tester.tap(find.text('Estoque'));
+    await tester.tap(find.text('Dados'));
     await tester.pump();
-    expect(find.text('ESTOQUE AGORA'), findsOneWidget);
+    expect(find.text('Valor em estoque'), findsOneWidget);
+    expect(find.text('Hoje'), findsOneWidget);
+    await tester.tap(find.text('7d'));
+    await tester.pump();
+    await tester.tap(find.text('30d'));
+    await tester.pump();
 
-    await tester.tap(find.text('Relógio'));
+    await tester.tap(find.text('QR'));
     await tester.pump();
-    expect(find.text('ARAÇATUBA'), findsOneWidget);
+    expect(find.textContaining('Portal ARC'), findsOneWidget);
 
     await tester.tap(find.text('Menu'));
     await tester.pump();
-    expect(find.text('ATALHOS RÁPIDOS'), findsOneWidget);
+    expect(find.text('Hardware · ESP32-S3'), findsOneWidget);
 
     await tester.tap(find.text('PDF Transf.'));
     await tester.pump();

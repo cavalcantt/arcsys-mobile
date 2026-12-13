@@ -141,6 +141,8 @@ class ArcMensagem {
     this.relatorio,
     this.previa,
     this.acaoConcluida = false,
+    this.avisoContingencia,
+    this.provedorUsado,
   });
 
   final bool minha;
@@ -153,6 +155,8 @@ class ArcMensagem {
   final ArcRelatorio? relatorio;
   final ArcPreviaRequisicao? previa;
   final bool acaoConcluida;
+  final String? avisoContingencia;
+  final String? provedorUsado;
 
   ArcMensagem marcarConcluida({String? novoTexto}) => ArcMensagem(
     minha: minha,
@@ -165,6 +169,8 @@ class ArcMensagem {
     relatorio: relatorio,
     previa: previa,
     acaoConcluida: true,
+    avisoContingencia: avisoContingencia,
+    provedorUsado: provedorUsado,
   );
 }
 
@@ -178,6 +184,8 @@ class ArcResposta {
     this.qr,
     this.relatorio,
     this.previa,
+    this.avisoContingencia,
+    this.provedorUsado,
   });
 
   final String texto;
@@ -188,6 +196,8 @@ class ArcResposta {
   final ArcQr? qr;
   final ArcRelatorio? relatorio;
   final ArcPreviaRequisicao? previa;
+  final String? avisoContingencia;
+  final String? provedorUsado;
 }
 
 List<ItemCadastro> _buscarItens(String consulta, Cadastros cad) {
