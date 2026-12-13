@@ -1,0 +1,86 @@
+import 'package:arc_pocket/main.dart';
+import 'package:arc_pocket/motor/motor_arc.dart';
+import 'package:cadastros/cadastros.dart';
+import 'package:estoque/estoque.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nucleo/nucleo.dart';
+
+void main() {
+  test('wake word ARC reconhece Oi ARC e E o Arks com saudacao personalizada', () {
+    for (final fala in ['Oi, ARC', 'E o Arks?', 'Ei Ark!', 'Arks']) {
+      final w = interpretarPalavraChaveArc(fala);
+      expect(w.detectou, isTrue, reason: 'Falhou ao detectar: $fala');
+      expect(w.comando, isEmpty);
+    }
+
+    final w2 = interpretarPalavraChaveArc('E o Arks, quantas luvas saíram hoje?');
+    expect(w2.detectou, isTrue);
+    expect(w2.comando, 'quantas luvas saíram hoje?');
+
+    expect(saudacaoArc('Carlos Cavalcanti'), 'Oi, Carlos! O que o senhor deseja?');
+    expect(saudacaoArc(null), 'Oi! O que o senhor deseja?');
+  });
+
+  test('motor ARC responde consultas de estoque, documentos e trava fora do assunto', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    final cad = container.read(cadastrosProvider);
+    final motor = container.read(motorProvider);
+    final alertas = container.read(alertasProvider);
+    final reqs = container.read(requisicoesEstoqueProvider);
+    final hoje = container.read(hojeProvider);
+
+    ArcResposta ask(String txt) => processarPerguntaArc(
+      texto: txt,
+      nomeUsuario: 'Guilherme Cardassi',
+      cadastros: cad,
+      motor: motor,
+      alertas: alertas,
+      requisicoes: reqs,
+      hoje: hoje,
+    );
+
+    expect(ask('E o Arks?').texto, 'Oi, Guilherme! O que o senhor deseja?');
+    expect(ask('Quem ganhou o jogo ontem?').texto, mensagemForaDoSistema);
+    expect(ask('Como está o meu estoque hoje?').texto, contains('itens ativos'));
+    expect(ask('Qual material está em baixa e precisa de cotação?').kpis, isNotEmpty);
+    expect(ask('Quem é o funcionário que está mais consumindo o estoque hoje?').grafico?.barras, isNotEmpty);
+
+    final qr = ask('Gerar QR Code de luva');
+    expect(qr.qr != null || qr.texto.contains('Encontrei'), isTrue);
+
+    final pdf = ask('Gerar relatório em PDF das transferências');
+    expect(pdf.relatorio, isNotNull);
+    expect(pdf.relatorio!.colunas, contains('Origem'));
+  });
+
+  testWidgets('ArcPocketApp renderiza exclusivamente a telinha 240x284 sem overflow', (tester) async {
+    await tester.pumpWidget(const ProviderScope(child: ArcPocketApp(buscarClima: false)));
+    await tester.pump();
+
+    expect(find.text('ESP32-S3 · 240×284 · Gestor'), findsOneWidget);
+    expect(find.text('Olá, Gestor'), findsOneWidget);
+    expect(find.text('Estoque'), findsOneWidget);
+    expect(find.text('Relógio'), findsOneWidget);
+    expect(find.text('Menu'), findsOneWidget);
+
+    await tester.tap(find.text('Estoque'));
+    await tester.pump();
+    expect(find.text('ESTOQUE AGORA'), findsOneWidget);
+
+    await tester.tap(find.text('Relógio'));
+    await tester.pump();
+    expect(find.text('ARAÇATUBA'), findsOneWidget);
+
+    await tester.tap(find.text('Menu'));
+    await tester.pump();
+    expect(find.text('ATALHOS RÁPIDOS'), findsOneWidget);
+
+    await tester.tap(find.text('PDF Transf.'));
+    await tester.pump();
+    expect(find.text('Baixar PDF'), findsOneWidget);
+    expect(find.text('Excel'), findsOneWidget);
+  });
+}

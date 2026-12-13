@@ -34,6 +34,7 @@ export 'src/dominio/configuracao.dart';
 export 'src/dominio/enderecos.dart';
 export 'src/dominio/leitura.dart';
 export 'src/dominio/motor.dart' show MotorEstoque, AlertaEstoque, TipoAlerta, Saldo, SaldoInsuficiente;
+export 'src/dominio/movimento.dart' show Movimento, TipoMovimento;
 export 'src/dominio/perfil.dart';
 export 'src/dominio/requisicao.dart';
 export 'src/dominio/servicos.dart' show KitServico, Atendimento, EtapaAtendimento;

@@ -20,6 +20,7 @@ workspace:
   - modulos/equipe
   - apps/portal_prefeitura
   - apps/portal_empresas
+  - apps/arc_pocket
 
 dev_dependencies:
   flutter_lints: ^6.0.0
