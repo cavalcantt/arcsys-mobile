@@ -22,8 +22,13 @@ bool escutarPalavraChaveArc({
 
 void pararPalavraChaveArc() {}
 
-void falarVozArc(String texto, {VoidCallback? aoTerminar}) {
+void falarVozArc(String texto, {String perfilVoz = 'auto', VoidCallback? aoTerminar}) {
   aoTerminar?.call();
+}
+
+bool tocarAudioBase64Arc(String mimeType, String dataBase64, {VoidCallback? aoTerminar}) {
+  aoTerminar?.call();
+  return false;
 }
 
 void pararFalaArc() {}

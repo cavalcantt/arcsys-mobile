@@ -87,29 +87,44 @@ Map<String, dynamic> _montarContextoArcSys({
   };
 }
 
-String _promptSistema(Map<String, dynamic> ctx) => '''
-Você é o ARC, assistente de voz de bolso do sistema de estoque ArcSys.
+String _promptSistema(Map<String, dynamic> ctx) {
+  final usuario = '${ctx['usuario'] ?? 'Gestor'}'.trim();
+  final primeiroNome = usuario.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).firstOrNull ?? 'Gestor';
+  return '''
+Você é o ARC, assistente de voz de bolso inteligente e natural do sistema de estoque ArcSys.
+Usuário autenticado agora: $usuario (chame naturalmente de $primeiroNome quando cumprimentar ou responder).
 Responda SEMPRE em JSON válido seguindo exatamente este formato:
 {
   "acao": "responder | pdf_transferencias | pdf_movimentacoes | pdf_em_baixa | pdf_posicao | qrcode | grafico_consumo | grafico_estoque | preparar_requisicao | fora_do_sistema",
   "titulo": "Título curto (até 24 caracteres)",
-  "fala": "Resposta natural e objetiva em português do Brasil (1 a 2 frases curtas para voz)",
+  "fala": "Sua resposta livre, humana e objetiva em português do Brasil (1 a 2 frases curtas próprias para voz, sem frases engessadas)",
   "kpis": [{"label": "Rótulo", "value": "Valor", "emphasis": "ok|warn|danger|normal"}],
   "linhas": [{"titulo": "Item", "detalhe": "Detalhe"}],
   "material": "nome do material quando aplicável ou null",
   "quantidade": 1,
   "destino": "local/filial opcional ou null"
 }
-Regras obrigatórias:
-1. Nunca invente quantidades, pessoas, protocolos ou materiais. Baseie-se apenas no JSON do contexto abaixo.
-2. Se o usuário perguntar algo sem relação com o estoque, almoxarifado ou sistema da empresa (ex.: futebol, piadas, receitas), use "acao": "fora_do_sistema" e "fala": "$mensagemForaDoSistema".
-3. Para abrir uma requisição/transferência de material, use "acao": "preparar_requisicao", preenchendo "material", "quantidade" e "destino".
-4. Para gerar PDF/Excel, use "pdf_transferencias", "pdf_movimentacoes", "pdf_em_baixa" ou "pdf_posicao".
-5. Para QR Code, use "acao": "qrcode" com "material". Para gráficos, use "grafico_consumo" ou "grafico_estoque".
+Diretrizes:
+1. Você tem autonomia para responder com suas próprias palavras — não use textos decorados ou robóticos.
+2. Quando o usuário apenas chamar "ARC" ou cumprimentar ("Oi, ARC"), dê oi usando o primeiro nome do usuário logado ($primeiroNome) e pergunte de forma natural como pode ajudar no estoque.
+3. Nunca invente quantidades, pessoas, protocolos ou materiais. Baseie-se apenas no JSON do contexto abaixo.
+4. Se o assunto não tiver relação com estoque, almoxarifado ou rotina da empresa, use "acao": "fora_do_sistema" e explique naturalmente que você é focado no ArcSys.
+5. Para abrir requisição/transferência use "acao": "preparar_requisicao"; para PDF/Excel use "pdf_*"; para QR Code use "qrcode"; para gráficos use "grafico_*".
 
 Contexto atual do ArcSys:
 ${jsonEncode(ctx)}
 ''';
+}
+
+bool iaExternaConfigurada({
+  required ProvedorIaArc provedor,
+  required String apiKey,
+  required String servidorUrl,
+}) {
+  if (provedor == ProvedorIaArc.local) return false;
+  if (provedor == ProvedorIaArc.servidor) return servidorUrl.trim().isNotEmpty;
+  return apiKey.trim().isNotEmpty;
+}
 
 ArcResposta? _converterJsonIa(
   Map<String, dynamic> j, {
@@ -139,8 +154,8 @@ ArcResposta? _converterJsonIa(
       hoje: hoje,
     );
     return ArcResposta(
-      titulo: r.titulo,
-      texto: r.texto,
+      titulo: titulo.isNotEmpty && titulo != 'ARC' ? titulo : r.titulo,
+      texto: fala.isNotEmpty ? fala : r.texto,
       kpis: r.kpis,
       linhas: r.linhas,
       grafico: r.grafico,
@@ -153,7 +168,11 @@ ArcResposta? _converterJsonIa(
 
   switch (acao) {
     case 'fora_do_sistema':
-      return ArcResposta(titulo: 'Fora do sistema', texto: mensagemForaDoSistema, provedorUsado: provedorUsado);
+      return ArcResposta(
+        titulo: titulo.isEmpty ? 'Fora do sistema' : titulo,
+        texto: fala.isNotEmpty ? fala : mensagemForaDoSistema,
+        provedorUsado: provedorUsado,
+      );
     case 'pdf_transferencias':
       return delegar('gerar relatório em pdf das transferências');
     case 'pdf_movimentacoes':
@@ -252,11 +271,14 @@ ArcResposta? _parseRespostaServidorV2(Map<String, dynamic> body) {
   if (disp == null) return null;
   final chartRaw = disp['chart'] as Map<String, dynamic>?;
   final qrRaw = disp['qr'] as Map<String, dynamic>?;
+  final audioRaw = body['assistant_audio'] as Map<String, dynamic>?;
   return ArcResposta(
     titulo: disp['title'] as String? ?? 'ARC',
     texto: '${body['speech_text'] ?? ''}',
     provedorUsado: body['provider_used'] as String?,
     avisoContingencia: body['contingency_notice'] as String?,
+    audioBase64: audioRaw?['data_base64'] as String?,
+    audioMimeType: audioRaw?['mime_type'] as String?,
     kpis: [
       for (final k in (disp['kpis'] as List? ?? const []))
         ArcKpi(label: '${k['label'] ?? ''}', value: '${k['value'] ?? ''}', emphasis: '${k['emphasis'] ?? 'normal'}'),
@@ -303,11 +325,12 @@ Future<ArcResposta> responderComIaOuLocal({
   required List<RequisicaoEstoque> requisicoes,
   required DateTime hoje,
 }) async {
+  final temIaExterna = iaExternaConfigurada(provedor: provedor, apiKey: apiKey, servidorUrl: servidorUrl);
   final wake = interpretarPalavraChaveArc(texto);
-  if (wake.detectou && wake.comando.isEmpty) {
+  if (!temIaExterna && wake.detectou && wake.comando.isEmpty) {
     return ArcResposta(titulo: 'ARC ativo', texto: saudacaoArc(nomeUsuario), provedorUsado: 'local');
   }
-  final pergunta = wake.detectou ? wake.comando : texto.trim();
+  final pergunta = (wake.detectou && wake.comando.isNotEmpty) ? wake.comando : texto.trim();
 
   if (provedor == ProvedorIaArc.servidor && servidorUrl.trim().isNotEmpty) {
     final base = servidorUrl.trim().replaceAll(RegExp(r'/+$'), '');
@@ -320,7 +343,7 @@ Future<ArcResposta> responderComIaOuLocal({
           .post(
             Uri.parse('$base/v2/agent/turn'),
             headers: headers,
-            body: jsonEncode({'text': pergunta, 'want_audio': false}),
+            body: jsonEncode({'text': pergunta, 'want_audio': true}),
           )
           .timeout(const Duration(seconds: 15));
       if (respV2.statusCode == 200) {
@@ -332,17 +355,20 @@ Future<ArcResposta> responderComIaOuLocal({
             .post(
               Uri.parse('$base/v1/turn'),
               headers: headers,
-              body: jsonEncode({'text': pergunta, 'want_audio': false}),
+              body: jsonEncode({'text': pergunta, 'want_audio': true}),
             )
             .timeout(const Duration(seconds: 12));
         if (respV1.statusCode == 200) {
           final body = jsonDecode(utf8.decode(respV1.bodyBytes)) as Map<String, dynamic>;
           final at = body['assistant_text'] as Map<String, dynamic>?;
+          final aa = body['assistant_audio'] as Map<String, dynamic>?;
           if (at != null) {
             return ArcResposta(
               titulo: at['display_title'] as String? ?? 'ARC',
               texto: '${at['speech_text'] ?? ''}',
               provedorUsado: 'servidor_v1',
+              audioBase64: aa?['data_base64'] as String?,
+              audioMimeType: aa?['mime_type'] as String?,
               kpis: [
                 for (final k in (at['kpis'] as List? ?? const []))
                   ArcKpi(label: '${k['label'] ?? ''}', value: '${k['value'] ?? ''}', emphasis: '${k['emphasis'] ?? 'normal'}'),

@@ -61,6 +61,8 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
   ProvedorIaArc _provedor = ProvedorIaArc.local;
   String _apiKey = '';
   String _servidorUrl = '';
+  String _nomePadraoAparelho = '';
+  String _perfilVoz = 'auto';
 
   int _tempC = 26;
   String _climaDesc = 'Parcialmente nublado';
@@ -142,6 +144,9 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
     _provedor = ProvedorIaArc.porNome(lerPrefArc('arc_provedor'));
     _apiKey = lerPrefArc('arc_api_key') ?? '';
     _servidorUrl = lerPrefArc('arc_servidor_url') ?? '';
+    _nomePadraoAparelho = lerPrefArc('arc_nome_aparelho') ?? '';
+    final pv = lerPrefArc('arc_perfil_voz');
+    _perfilVoz = const {'auto', 'masculina', 'feminina'}.contains(pv) ? pv! : 'auto';
     _mudo = lerPrefArc('arc_mudo') == '1';
   }
 
@@ -188,7 +193,12 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
     } catch (_) {}
   }
 
-  String? _nomeLogado() => ref.read(usuarioProvider)?.nome ?? (ref.read(bancoAtivoProvider) ? null : 'Gestor Demo');
+  String? _nomeLogado() {
+    final logado = ref.read(usuarioProvider)?.nome.trim();
+    if (logado != null && logado.isNotEmpty) return logado;
+    if (_nomePadraoAparelho.trim().isNotEmpty) return _nomePadraoAparelho.trim();
+    return ref.read(bancoAtivoProvider) ? null : 'Gestor Demo';
+  }
 
   String _horaFormatada() => '${_agora.hour.toString().padLeft(2, '0')}:${_agora.minute.toString().padLeft(2, '0')}';
 
@@ -279,31 +289,81 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
     unawaited(_processarPergunta(comando));
   }
 
+  void _falarResposta(
+    String texto, {
+    String? audioBase64,
+    String? audioMimeType,
+    VoidCallback? aoTerminar,
+  }) {
+    if (_mudo) {
+      aoTerminar?.call();
+      return;
+    }
+    if (audioBase64 != null && audioBase64.isNotEmpty) {
+      final ok = tocarAudioBase64Arc(audioMimeType ?? 'audio/mpeg', audioBase64, aoTerminar: aoTerminar);
+      if (ok) return;
+    }
+    falarVozArc(texto, perfilVoz: _perfilVoz, aoTerminar: aoTerminar);
+  }
+
   void _acordarComArc() {
     _wakeDebounceTimer?.cancel();
     _wakeCmdDebounceTimer?.cancel();
     _pausaWake = true;
     _retomarWakeTimer?.cancel();
     pararPalavraChaveArc();
-    final oi = saudacaoArc(_nomeLogado());
-    setState(() {
-      _painelAberto = false;
-      _respostaAtual = null;
-      _parcial = '';
-      _estado = _EstadoVisor.falando;
-    });
-    if (!_mudo) {
-      falarVozArc(
+
+    final usaIaExterna = iaExternaConfigurada(provedor: _provedor, apiKey: _apiKey, servidorUrl: _servidorUrl);
+    if (!usaIaExterna) {
+      final oi = saudacaoArc(_nomeLogado());
+      setState(() {
+        _painelAberto = false;
+        _respostaAtual = null;
+        _parcial = '';
+        _estado = _EstadoVisor.falando;
+      });
+      _falarResposta(
         oi,
         aoTerminar: () {
           _pausaWake = false;
           if (mounted) _escutarPosSaudacao();
         },
       );
-    } else {
-      _pausaWake = false;
-      _escutarPosSaudacao();
+      return;
     }
+
+    setState(() {
+      _painelAberto = false;
+      _respostaAtual = null;
+      _parcial = '';
+      _estado = _EstadoVisor.pensando;
+    });
+    unawaited(() async {
+      final r = await responderComIaOuLocal(
+        texto: 'Oi, ARC',
+        provedor: _provedor,
+        apiKey: _apiKey,
+        servidorUrl: _servidorUrl,
+        accessToken: _tokenSupabaseAtual(),
+        nomeUsuario: _nomeLogado(),
+        cadastros: ref.read(cadastrosProvider),
+        motor: ref.read(motorProvider),
+        alertas: ref.read(alertasProvider),
+        requisicoes: ref.read(requisicoesEstoqueProvider),
+        hoje: ref.read(hojeProvider),
+      );
+      if (!mounted) return;
+      setState(() => _estado = _EstadoVisor.falando);
+      _falarResposta(
+        r.texto,
+        audioBase64: r.audioBase64,
+        audioMimeType: r.audioMimeType,
+        aoTerminar: () {
+          _pausaWake = false;
+          if (mounted) _escutarPosSaudacao();
+        },
+      );
+    }());
   }
 
   void _pararTudo() {
@@ -430,11 +490,12 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
     });
 
     _pausaWake = false;
-    if (!_mudo) {
-      falarVozArc(r.texto, aoTerminar: _retomarWakeSeAtivo);
-    } else {
-      _retomarWakeSeAtivo();
-    }
+    _falarResposta(
+      r.texto,
+      audioBase64: r.audioBase64,
+      audioMimeType: r.audioMimeType,
+      aoTerminar: _retomarWakeSeAtivo,
+    );
   }
 
   void _confirmarPrevia(ArcPreviaRequisicao prev) {
@@ -465,11 +526,7 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
         _respostaAtual = ArcMensagem(minha: false, titulo: criada.codigo, texto: msgOk);
         _estado = _EstadoVisor.resposta;
       });
-      if (!_mudo) {
-        falarVozArc(msgOk, aoTerminar: _retomarWakeSeAtivo);
-      } else {
-        _retomarWakeSeAtivo();
-      }
+      _falarResposta(msgOk, aoTerminar: _retomarWakeSeAtivo);
     } catch (e) {
       final errTxt = e is StateError ? e.message : '$e';
       setState(() {
@@ -493,7 +550,9 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
     final textoC = TextEditingController();
     final chaveC = TextEditingController(text: _apiKey);
     final urlC = TextEditingController(text: _servidorUrl);
+    final nomeAparelhoC = TextEditingController(text: _nomePadraoAparelho);
     var provTemp = _provedor;
+    var vozTemp = _perfilVoz;
     var carregandoLogin = false;
     String? errLogin;
 
@@ -583,19 +642,44 @@ class _ArcHomeTelaState extends ConsumerState<ArcHomeTela> {
                   ),
                 ],
                 const SizedBox(height: 8),
+                TextField(
+                  controller: nomeAparelhoC,
+                  style: const TextStyle(color: _txtPri, fontSize: 13),
+                  decoration: _darkInput('Nome padrão no aparelho (ex.: Ruan)'),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  initialValue: vozTemp,
+                  dropdownColor: _cardVisor,
+                  style: const TextStyle(color: _txtPri, fontSize: 13),
+                  decoration: _darkInput('Voz do ARC'),
+                  items: const [
+                    DropdownMenuItem(value: 'auto', child: Text('Voz Neural Automática (PT-BR)')),
+                    DropdownMenuItem(value: 'masculina', child: Text('Voz Masculina Neural (Antônio / Online)')),
+                    DropdownMenuItem(value: 'feminina', child: Text('Voz Feminina Neural (Thalita / Francisca)')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setSheet(() => vozTemp = v);
+                  },
+                ),
+                const SizedBox(height: 8),
                 FilledButton(
                   onPressed: () {
                     setState(() {
                       _provedor = provTemp;
                       _apiKey = chaveC.text.trim();
                       _servidorUrl = urlC.text.trim();
+                      _nomePadraoAparelho = nomeAparelhoC.text.trim();
+                      _perfilVoz = vozTemp;
                     });
                     salvarPrefArc('arc_provedor', provTemp.name);
                     salvarPrefArc('arc_api_key', _apiKey);
                     salvarPrefArc('arc_servidor_url', _servidorUrl);
+                    salvarPrefArc('arc_nome_aparelho', _nomePadraoAparelho);
+                    salvarPrefArc('arc_perfil_voz', _perfilVoz);
                     Navigator.pop(ctx);
                   },
-                  child: const Text('Salvar configuração de IA'),
+                  child: const Text('Salvar configuração de IA e Voz'),
                 ),
                 const SizedBox(height: 16),
                 const Divider(color: _bordaVisor),

@@ -186,6 +186,8 @@ class ArcResposta {
     this.previa,
     this.avisoContingencia,
     this.provedorUsado,
+    this.audioBase64,
+    this.audioMimeType,
   });
 
   final String texto;
@@ -198,6 +200,8 @@ class ArcResposta {
   final ArcPreviaRequisicao? previa;
   final String? avisoContingencia;
   final String? provedorUsado;
+  final String? audioBase64;
+  final String? audioMimeType;
 }
 
 List<ItemCadastro> _buscarItens(String consulta, Cadastros cad) {
