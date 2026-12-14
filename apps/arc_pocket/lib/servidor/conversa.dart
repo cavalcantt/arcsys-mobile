@@ -1,6 +1,7 @@
 // O assistente em si: escuta contínua, palavra "ARC", resposta falada.
 // Imita o aparelho: ninguém digita; a pessoa fala "ARC, ..." e ele responde.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 
 import '../voz/voz.dart';
 import 'cliente_arc.dart';
@@ -86,6 +87,17 @@ class AssistenteNotifier extends Notifier<EstadoAssistente> {
     if (daPagina != null && daPagina.trim().isNotEmpty) salvarPreferencia('arc_servidor', daPagina.trim());
     final salvo = (lerPreferencia('arc_servidor') ?? '').trim();
     return EstadoAssistente(mudo: lerPreferencia('arc_mudo') == '1', servidor: salvo.isEmpty ? servidorPadrao : salvo);
+  }
+
+  /// Descobre o servidor: ?servidor= no link > arquivo servidor.txt do site > o último usado.
+  /// O servidor.txt deixa trocar o endereço (túnel de teste) sem mandar link novo.
+  Future<void> descobrirServidor() async {
+    if ((parametroDaPagina('servidor') ?? '').trim().isNotEmpty) return;
+    try {
+      final r = await http.get(Uri.base.resolve('/servidor.txt?t=${DateTime.now().millisecondsSinceEpoch}')).timeout(const Duration(seconds: 6));
+      final url = r.body.trim();
+      if (r.statusCode == 200 && url.startsWith('http') && !url.contains('<')) definirServidor(url);
+    } catch (_) {}
   }
 
   ClienteArc get arc => _cliente ??= ClienteArc(servidor: state.servidor, token: ref.read(sessaoProvider.notifier).token);

@@ -1,42 +1,49 @@
 // Voz no navegador, imitando o aparelho (ESP32-S3):
-// - escuta contínua: mede o volume do microfone e, quando alguém fala, grava
-//   o trecho até um silêncio curto; cada trecho vai para o servidor, que
-//   transcreve e só responde o que começa com "ARC";
-// - toca a fala que o servidor devolve.
-// Não usa o reconhecimento de voz do navegador.
+// - o microfone fica sempre aberto; o áudio vira PCM 16 kHz (o mesmo que o
+//   aparelho manda) e guarda sempre o último meio segundo, para não cortar o
+//   começo da fala ("ARC");
+// - quando alguém fala, junta o trecho até um silêncio curto e manda um WAV
+//   para o servidor, que transcreve e só responde o que começa com "ARC";
+// - toca a fala que o servidor devolve num único player, liberado no
+//   primeiro toque (os celulares bloqueiam áudio sem toque).
 import 'dart:async';
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 JSObject get _janela => globalContext;
 
 typedef AoTrecho = void Function(String mime, String base64);
 
+const _taxa = 16000;
+const _preFala = _taxa ~/ 2; // 0,5 s antes da fala
+const _maxFala = _taxa * 12; // 12 s
+
 JSObject? _fluxo;
 JSObject? _contexto;
-JSObject? _analisador;
-JSObject? _gravador;
-final List<JSAny> _pedacos = [];
-Timer? _relogio;
+JSObject? _processador;
+double _taxaEntrada = 48000;
 bool _pausada = false;
 bool _falando = false;
-DateTime _inicioFala = DateTime.now();
-DateTime _ultimoSom = DateTime.now();
-double _ruido = 0.01;
+double _ruido = 0.008;
+int _silencioAmostras = 0;
+final _anterior = <double>[]; // anel de pré-fala
+final _trecho = <double>[];
 AoTrecho? _aoTrecho;
-void Function(double nivel)? _aoNivel;
 void Function(bool falando)? _aoMudarFala;
 
 bool get escutaDisponivel {
   final nav = _janela['navigator'] as JSObject?;
-  return nav?['mediaDevices'] != null && _janela['MediaRecorder'] != null && (_janela['AudioContext'] ?? _janela['webkitAudioContext']) != null;
+  return nav?['mediaDevices'] != null && (_janela['AudioContext'] ?? _janela['webkitAudioContext']) != null;
 }
 
 bool get escutando => _fluxo != null;
 
-/// Liga o microfone e fica ouvindo. Precisa ser chamado depois de um toque (regra dos navegadores).
+/// Liga o microfone e fica ouvindo. Precisa ser chamado num toque (regra dos navegadores).
 Future<String?> iniciarEscuta({required AoTrecho aoTrecho, void Function(double)? aoNivel, void Function(bool)? aoMudarFala}) async {
+  _liberarSom();
   if (!escutaDisponivel) return 'Este navegador não consegue ouvir. Use o Chrome.';
   if (_fluxo != null) return null;
   try {
@@ -50,13 +57,23 @@ Future<String?> iniciarEscuta({required AoTrecho aoTrecho, void Function(double)
     final ctor = (_janela['AudioContext'] ?? _janela['webkitAudioContext']) as JSFunction;
     _contexto = ctor.callAsConstructor<JSObject>();
     await (_contexto!.callMethod<JSPromise<JSAny?>>('resume'.toJS)).toDart;
+    _taxaEntrada = (_contexto!['sampleRate'] as JSNumber).toDartDouble;
     final fonte = _contexto!.callMethod<JSObject>('createMediaStreamSource'.toJS, _fluxo);
-    _analisador = _contexto!.callMethod<JSObject>('createAnalyser'.toJS)..['fftSize'] = 1024.toJS;
-    fonte.callMethod('connect'.toJS, _analisador);
+    final proc = _contexto!.callMethod<JSObject>('createScriptProcessor'.toJS, 4096.toJS, 1.toJS, 1.toJS);
+    proc['onaudioprocess'] = ((JSObject ev) {
+      final buf = ev['inputBuffer'] as JSObject;
+      final canal = (buf.callMethod<JSFloat32Array>('getChannelData'.toJS, 0.toJS)).toDart;
+      _processar(canal);
+    }).toJS;
+    fonte.callMethod('connect'.toJS, proc);
+    // o processador só roda ligado na saída; o ganho zero evita eco no alto-falante
+    final mudo = _contexto!.callMethod<JSObject>('createGain'.toJS);
+    (mudo['gain'] as JSObject)['value'] = 0.toJS;
+    proc.callMethod('connect'.toJS, mudo);
+    mudo.callMethod('connect'.toJS, _contexto!['destination']);
+    _processador = proc;
     _aoTrecho = aoTrecho;
-    _aoNivel = aoNivel;
     _aoMudarFala = aoMudarFala;
-    _relogio = Timer.periodic(const Duration(milliseconds: 50), (_) => _medir());
     return null;
   } catch (_) {
     pararEscuta();
@@ -65,13 +82,11 @@ Future<String?> iniciarEscuta({required AoTrecho aoTrecho, void Function(double)
 }
 
 void pararEscuta() {
-  _relogio?.cancel();
-  _relogio = null;
   try {
-    _gravador?.callMethod('stop'.toJS);
+    _processador?['onaudioprocess'] = null;
+    _processador?.callMethod('disconnect'.toJS);
   } catch (_) {}
-  _gravador = null;
-  _falando = false;
+  _processador = null;
   try {
     for (final t in _fluxo!.callMethod<JSArray<JSObject>>('getTracks'.toJS).toDart) {
       t.callMethod('stop'.toJS);
@@ -82,152 +97,156 @@ void pararEscuta() {
     _contexto?.callMethod('close'.toJS);
   } catch (_) {}
   _contexto = null;
-  _analisador = null;
+  _falando = false;
+  _trecho.clear();
+  _anterior.clear();
 }
 
 /// Enquanto o ARC consulta ou fala, para de captar (não escuta a própria voz).
 void pausarEscuta(bool pausar) {
   _pausada = pausar;
-  if (pausar && _falando) _descartarTrecho();
+  if (pausar) {
+    _falando = false;
+    _trecho.clear();
+    _anterior.clear();
+  }
 }
 
-double _nivel() {
-  final a = _analisador;
-  if (a == null) return 0;
-  final n = (a['fftSize'] as JSNumber).toDartInt;
-  final ctor = _janela['Float32Array'] as JSFunction;
-  final buf = ctor.callAsConstructor<JSObject>(n.toJS);
-  a.callMethod('getFloatTimeDomainData'.toJS, buf);
-  final dados = (buf as JSFloat32Array).toDart;
+/// Reduz para 16 kHz (média simples) e mede o volume do bloco.
+void _processar(Float32List entrada) {
+  if (_pausada) return;
+  final passo = _taxaEntrada / _taxa;
+  final saida = <double>[];
   var soma = 0.0;
-  for (final v in dados) {
+  for (var pos = 0.0; pos < entrada.length; pos += passo) {
+    final ini = pos.floor();
+    final fim = math.min(entrada.length, (pos + passo).floor().clamp(ini + 1, entrada.length));
+    var acc = 0.0;
+    for (var i = ini; i < fim; i++) {
+      acc += entrada[i];
+    }
+    final v = acc / (fim - ini);
+    saida.add(v);
     soma += v * v;
   }
-  return math.sqrt(soma / dados.length);
-}
-
-void _medir() {
-  final nivel = _nivel();
-  _aoNivel?.call(nivel);
-  if (_pausada) return;
-  final agora = DateTime.now();
-  final limiar = math.max(0.018, _ruido * 3.2);
+  final nivel = math.sqrt(soma / math.max(1, saida.length));
+  final limiar = math.max(0.012, _ruido * 3);
   final temSom = nivel > limiar;
+
   if (!_falando) {
-    // aprende o ruído do ambiente devagar
-    _ruido = _ruido * 0.97 + math.min(nivel, 0.05) * 0.03;
-    if (temSom) _comecarTrecho();
+    _ruido = _ruido * 0.95 + math.min(nivel, 0.04) * 0.05;
+    _anterior.addAll(saida);
+    if (_anterior.length > _preFala) _anterior.removeRange(0, _anterior.length - _preFala);
+    if (temSom) {
+      _falando = true;
+      _silencioAmostras = 0;
+      _trecho
+        ..clear()
+        ..addAll(_anterior);
+      _anterior.clear();
+      _aoMudarFala?.call(true);
+    }
     return;
   }
-  if (temSom) _ultimoSom = agora;
-  final duracao = agora.difference(_inicioFala);
-  if (agora.difference(_ultimoSom) > const Duration(milliseconds: 900) || duracao > const Duration(seconds: 12)) {
-    if (duracao < const Duration(milliseconds: 1300)) {
-      _descartarTrecho(); // estalo ou barulho curto
-    } else {
-      _fecharTrecho();
+
+  _trecho.addAll(saida);
+  _silencioAmostras = temSom ? 0 : _silencioAmostras + saida.length;
+  final acabou = _silencioAmostras > _taxa * 0.9 || _trecho.length > _maxFala;
+  if (!acabou) return;
+  _falando = false;
+  _aoMudarFala?.call(false);
+  final falaReal = _trecho.length - _silencioAmostras - _preFala;
+  if (falaReal < _taxa * 0.5) {
+    _trecho.clear(); // estalo ou barulho curto
+    return;
+  }
+  final wav = _wav(_trecho);
+  _trecho.clear();
+  _aoTrecho?.call('audio/wav', base64Encode(wav));
+}
+
+Uint8List _wav(List<double> amostras) {
+  final dados = ByteData(44 + amostras.length * 2);
+  void texto(int pos, String t) {
+    for (var i = 0; i < t.length; i++) {
+      dados.setUint8(pos + i, t.codeUnitAt(i));
     }
   }
-}
 
-String _tipoSuportado() {
-  final mr = _janela['MediaRecorder'] as JSObject;
-  for (final t in const ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']) {
-    if (mr.callMethod<JSBoolean>('isTypeSupported'.toJS, t.toJS).toDart) return t;
+  texto(0, 'RIFF');
+  dados.setUint32(4, 36 + amostras.length * 2, Endian.little);
+  texto(8, 'WAVE');
+  texto(12, 'fmt ');
+  dados
+    ..setUint32(16, 16, Endian.little)
+    ..setUint16(20, 1, Endian.little)
+    ..setUint16(22, 1, Endian.little)
+    ..setUint32(24, _taxa, Endian.little)
+    ..setUint32(28, _taxa * 2, Endian.little)
+    ..setUint16(32, 2, Endian.little)
+    ..setUint16(34, 16, Endian.little);
+  texto(36, 'data');
+  dados.setUint32(40, amostras.length * 2, Endian.little);
+  for (var i = 0; i < amostras.length; i++) {
+    dados.setInt16(44 + i * 2, (amostras[i].clamp(-1.0, 1.0) * 32767).round(), Endian.little);
   }
-  return '';
+  return dados.buffer.asUint8List();
 }
 
-void _comecarTrecho() {
-  final fluxo = _fluxo;
-  if (fluxo == null) return;
-  _pedacos.clear();
-  final tipo = _tipoSuportado();
-  final opcoes = JSObject();
-  if (tipo.isNotEmpty) opcoes['mimeType'] = tipo.toJS;
-  final g = (_janela['MediaRecorder'] as JSFunction).callAsConstructor<JSObject>(fluxo, opcoes);
-  g['ondataavailable'] = ((JSObject ev) {
-    final d = ev['data'];
-    if (d != null) _pedacos.add(d);
-  }).toJS;
-  g.callMethod('start'.toJS);
-  _gravador = g;
-  _falando = true;
-  _inicioFala = DateTime.now();
-  _ultimoSom = _inicioFala;
-  _aoMudarFala?.call(true);
-}
+// ───────────── Som da resposta ─────────────
 
-void _descartarTrecho() {
-  final g = _gravador;
-  _gravador = null;
-  _falando = false;
-  g?['onstop'] = (() => _pedacos.clear()).toJS;
-  try {
-    g?.callMethod('stop'.toJS);
-  } catch (_) {}
-  _aoMudarFala?.call(false);
-}
-
-void _fecharTrecho() {
-  final g = _gravador;
-  _gravador = null;
-  _falando = false;
-  _aoMudarFala?.call(false);
-  if (g == null) return;
-  final mime = (g['mimeType'] as JSString?)?.toDart ?? 'audio/webm';
-  g['onstop'] = (() {
-    if (_pedacos.isEmpty) return;
-    final blob = (_janela['Blob'] as JSFunction).callAsConstructor<JSObject>(_pedacos.toList().toJS, JSObject()..['type'] = mime.toJS);
-    _pedacos.clear();
-    final leitor = (_janela['FileReader'] as JSFunction).callAsConstructor<JSObject>();
-    leitor['onloadend'] = (() {
-      final url = (leitor['result'] as JSString?)?.toDart ?? '';
-      final i = url.indexOf(',');
-      if (i > 0) _aoTrecho?.call(mime.split(';').first, url.substring(i + 1));
-    }).toJS;
-    leitor.callMethod('readAsDataURL'.toJS, blob);
-  }).toJS;
-  g.callMethod('stop'.toJS);
-}
-
-JSObject? _audioAtual;
+JSObject? _player;
 void Function()? _fimAtual;
+
+/// Cria o player dentro de um toque e toca um silêncio: depois disso o
+/// celular deixa o mesmo player tocar as respostas sem novo toque.
+void _liberarSom() {
+  if (_player != null) return;
+  try {
+    final p = (_janela['Audio'] as JSFunction).callAsConstructor<JSObject>();
+    p['src'] = 'data:audio/wav;base64,${base64Encode(_wav(List.filled(800, 0.0)))}'.toJS;
+    p.callMethod<JSAny?>('play'.toJS);
+    _player = p;
+  } catch (_) {}
+}
 
 /// Toca o áudio da resposta. [aoTerminar] é chamado no fim, num erro ou ao parar.
 void tocarAudio(String mime, String base64, {void Function()? aoTerminar}) {
   pararAudio();
-  try {
-    final audio = (_janela['Audio'] as JSFunction).callAsConstructor<JSObject>('data:$mime;base64,$base64'.toJS);
-    var avisou = false;
-    void fim() {
-      if (avisou) return;
-      avisou = true;
-      if (identical(_audioAtual, audio)) _audioAtual = null;
-      aoTerminar?.call();
-    }
+  _liberarSom();
+  final p = _player;
+  if (p == null) {
+    aoTerminar?.call();
+    return;
+  }
+  var avisou = false;
+  void fim() {
+    if (avisou) return;
+    avisou = true;
+    _fimAtual = null;
+    aoTerminar?.call();
+  }
 
-    audio['onended'] = fim.toJS;
-    audio['onerror'] = fim.toJS;
-    _audioAtual = audio;
-    _fimAtual = fim;
-    final p = audio.callMethod<JSPromise<JSAny?>?>('play'.toJS);
-    p?.toDart.catchError((_) {
+  _fimAtual = fim;
+  p['onended'] = fim.toJS;
+  p['onerror'] = fim.toJS;
+  p['src'] = 'data:$mime;base64,$base64'.toJS;
+  try {
+    final promessa = p.callMethod<JSPromise<JSAny?>?>('play'.toJS);
+    promessa?.toDart.catchError((_) {
       fim();
       return null;
     });
   } catch (_) {
-    aoTerminar?.call();
+    fim();
   }
 }
 
 void pararAudio() {
-  final a = _audioAtual;
   final fim = _fimAtual;
-  _audioAtual = null;
   _fimAtual = null;
   try {
-    a?.callMethod('pause'.toJS);
+    _player?.callMethod('pause'.toJS);
   } catch (_) {}
   fim?.call();
 }
