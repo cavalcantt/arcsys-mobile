@@ -64,10 +64,9 @@ class _TelaConversaState extends ConsumerState<TelaConversa> {
       appBar: AppBar(
         backgroundColor: Cores.fundo,
         surfaceTintColor: Colors.transparent,
-        titleSpacing: Espaco.g,
         title: Row(
           children: [
-            MarcaArc(tamanho: 28, ativo: c.momento != Momento.parado),
+            MarcaArc(tamanho: 34, momento: c.momento),
             const SizedBox(width: Espaco.m),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,

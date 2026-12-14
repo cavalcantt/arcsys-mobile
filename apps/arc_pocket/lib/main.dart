@@ -9,8 +9,8 @@ import 'package:nucleo_ui/nucleo_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'servidor/sessao.dart';
-import 'ui/tela_conversa.dart';
 import 'ui/tela_entrar.dart';
+import 'ui/tela_rosto.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -57,6 +57,6 @@ class _PortaoState extends ConsumerState<Portao> {
   Widget build(BuildContext context) {
     final s = ref.watch(sessaoProvider);
     if (s.iniciando) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    return s.logado ? const TelaConversa() : const TelaEntrar();
+    return s.logado ? const TelaRosto() : const TelaEntrar();
   }
 }

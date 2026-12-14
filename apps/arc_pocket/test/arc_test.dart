@@ -1,8 +1,11 @@
 import 'dart:convert';
 
 import 'package:arc_pocket/servidor/cliente_arc.dart';
+import 'package:arc_pocket/servidor/conversa.dart';
 import 'package:arc_pocket/servidor/sessao.dart';
 import 'package:arc_pocket/ui/cartao_resposta.dart';
+import 'package:arc_pocket/ui/rosto_arc.dart';
+import 'package:arc_pocket/ui/tela_rosto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -109,5 +112,25 @@ void main() {
     expect(c.read(sessaoProvider).logado, isTrue);
     expect(c.read(sessaoProvider).demonstracao, isTrue);
     expect(c.read(sessaoProvider.notifier).token(), 'demo');
+  });
+
+  testWidgets('o rosto desenha todos os momentos', (tester) async {
+    for (final m in Momento.values) {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(backgroundColor: corFundoRosto, body: Center(child: RostoArc(momento: m, escala: 1.5)))));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(RostoArc), findsOneWidget);
+    }
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('tela inicial mostra o rosto e avisa quando não dá para gravar', (tester) async {
+    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: TelaRosto())));
+    expect(find.byType(RostoArc), findsOneWidget);
+    expect(find.textContaining('Toque no rosto'), findsOneWidget);
+    await tester.tapAt(tester.getCenter(find.byType(Scaffold)) + const Offset(60, 40));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byType(SnackBar), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
   });
 }
