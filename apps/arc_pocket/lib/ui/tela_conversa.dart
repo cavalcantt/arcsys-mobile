@@ -102,6 +102,13 @@ class _TelaConversaState extends ConsumerState<TelaConversa> {
       body: SafeArea(
         child: Column(
           children: [
+            if (sessao.demonstracao)
+              Container(
+                width: double.infinity,
+                color: Cores.alertaSuave,
+                padding: const EdgeInsets.symmetric(horizontal: Espaco.g, vertical: Espaco.p),
+                child: const Text('Demonstração: os números são fictícios. Entre com seu login para ver os dados da empresa.', style: TextStyle(fontSize: 13, color: Cores.texto)),
+              ),
             Expanded(
               child: Center(
                 child: ConstrainedBox(

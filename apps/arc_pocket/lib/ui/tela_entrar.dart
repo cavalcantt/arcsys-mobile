@@ -79,6 +79,11 @@ class _TelaEntrarState extends ConsumerState<TelaEntrar> {
                       icon: const Icon(Icons.account_circle_outlined),
                       label: const Text('Entrar com o Google'),
                     ),
+                    const SizedBox(height: Espaco.gg),
+                    TextButton(
+                      onPressed: s.carregando ? null : ref.read(sessaoProvider.notifier).entrarSemLogin,
+                      child: const Text('Testar sem login (dados de demonstração)'),
+                    ),
                   ],
                 ),
               ),

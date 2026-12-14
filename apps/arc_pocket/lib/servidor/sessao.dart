@@ -10,8 +10,11 @@ const _chave = String.fromEnvironment('SUPABASE_CHAVE', defaultValue: 'sb_publis
 Future<void> iniciarSupabase() => Supabase.initialize(url: _url, publishableKey: _chave);
 
 class EstadoSessao {
-  const EstadoSessao({this.nome, this.carregando = false, this.erro, this.iniciando = false});
+  const EstadoSessao({this.nome, this.carregando = false, this.erro, this.iniciando = false, this.demonstracao = false});
   final String? nome;
+
+  /// Sem login: o servidor responde com dados fictícios (nenhum dado real é lido).
+  final bool demonstracao;
   final bool carregando;
 
   /// Conferindo se já havia login salvo (só na abertura do app).
@@ -31,6 +34,7 @@ class SessaoNotifier extends Notifier<EstadoSessao> {
 
   /// JWT atual (renovado pelo SDK); nulo sem login.
   String? token() {
+    if (state.demonstracao) return 'demo';
     try {
       return _sb.auth.currentSession?.accessToken;
     } catch (_) {
@@ -64,8 +68,11 @@ class SessaoNotifier extends Notifier<EstadoSessao> {
     await _sb.auth.signInWithOAuth(OAuthProvider.google, redirectTo: kIsWeb ? '${Uri.base.origin}/' : null);
   }
 
+  /// Entra sem conta, para testar: dados de demonstração do servidor.
+  void entrarSemLogin() => state = const EstadoSessao(nome: 'Visitante', demonstracao: true);
+
   Future<void> sair() async {
-    await _sb.auth.signOut();
+    if (!state.demonstracao) await _sb.auth.signOut();
     state = const EstadoSessao();
   }
 

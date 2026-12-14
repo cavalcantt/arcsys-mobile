@@ -1,8 +1,10 @@
 import 'dart:convert';
 
 import 'package:arc_pocket/servidor/cliente_arc.dart';
+import 'package:arc_pocket/servidor/sessao.dart';
 import 'package:arc_pocket/ui/cartao_resposta.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -98,5 +100,14 @@ void main() {
     expect(find.text('Ana Oliveira'), findsOneWidget);
     await tester.tap(find.byTooltip('Ouvir de novo'));
     expect(repetiu, isTrue);
+  });
+
+  test('sem login entra em demonstração e usa o token demo', () {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c.read(sessaoProvider.notifier).entrarSemLogin();
+    expect(c.read(sessaoProvider).logado, isTrue);
+    expect(c.read(sessaoProvider).demonstracao, isTrue);
+    expect(c.read(sessaoProvider.notifier).token(), 'demo');
   });
 }
