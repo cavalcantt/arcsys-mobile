@@ -116,7 +116,7 @@
       ],
       "headers": [
         {
-          "source": "**/*.@(html|js|json|wasm|mjs)",
+          "source": "**/*.@(html|js|json|wasm|mjs|txt)",
           "headers": [
             {
               "key": "Cache-Control",
