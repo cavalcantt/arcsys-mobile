@@ -3,9 +3,8 @@ import 'dart:convert';
 import 'package:arc_pocket/servidor/cliente_arc.dart';
 import 'package:arc_pocket/servidor/conversa.dart';
 import 'package:arc_pocket/servidor/sessao.dart';
-import 'package:arc_pocket/ui/cartao_resposta.dart';
 import 'package:arc_pocket/ui/rosto_arc.dart';
-import 'package:arc_pocket/ui/tela_rosto.dart';
+import 'package:arc_pocket/ui/visor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,19 +91,6 @@ void main() {
     expect(chamou, isFalse);
   });
 
-  testWidgets('o cartão mostra a fala, os indicadores e o gráfico', (tester) async {
-    var repetiu = false;
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(body: CartaoResposta(resposta: RespostaArc.doJson(_turno()), aoRepetir: () => repetiu = true)),
-    ));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Quem mais pegou luvas'), findsOneWidget);
-    expect(find.text('42'), findsOneWidget);
-    expect(find.text('Ana Oliveira'), findsOneWidget);
-    await tester.tap(find.byTooltip('Ouvir de novo'));
-    expect(repetiu, isTrue);
-  });
-
   test('sem login entra em demonstração e usa o token demo', () {
     final c = ProviderContainer();
     addTearDown(c.dispose);
@@ -123,14 +109,26 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('tela inicial mostra o rosto e avisa quando não dá para gravar', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: TelaRosto())));
+  testWidgets('visor de 240x284: rosto, páginas laterais e painel puxado de cima', (tester) async {
+    await tester.pumpWidget(const ProviderScope(child: MaterialApp(home: Scaffold(body: Center(child: Visor())))));
+    expect(tester.getSize(find.byType(Visor)), const Size(240, 284));
     expect(find.byType(RostoArc), findsOneWidget);
-    expect(find.textContaining('Toque no rosto'), findsOneWidget);
-    await tester.tapAt(tester.getCenter(find.byType(Scaffold)) + const Offset(60, 40));
+    expect(find.textContaining('Toque em mim'), findsOneWidget);
+
+    // toque no rosto tenta ligar o microfone (nos testes não há microfone: aparece o aviso)
+    await tester.tapAt(tester.getCenter(find.byType(Visor)));
     await tester.pump();
-    await tester.pump();
-    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.textContaining('não consegue ouvir'), findsOneWidget);
+
+    // deslizar para o lado: Estoque
+    await tester.drag(find.byType(PageView), const Offset(-220, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Estoque'), findsOneWidget);
+
+    // puxar de cima: painel rápido
+    await tester.dragFrom(tester.getTopLeft(find.byType(Visor)) + const Offset(120, 10), const Offset(0, 160));
+    await tester.pumpAndSettle();
+    expect(find.text('Nova conversa'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

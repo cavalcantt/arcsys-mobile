@@ -41,6 +41,8 @@ class RespostaArc {
     this.audioMime,
     this.audioBase64,
     this.sessao,
+    this.ignorado = false,
+    this.acordou = false,
   });
 
   final String fala;
@@ -55,6 +57,12 @@ class RespostaArc {
   final String? audioMime;
   final String? audioBase64;
   final String? sessao;
+
+  /// A fala não começava com "ARC": nada a fazer.
+  final bool ignorado;
+
+  /// Só chamaram o ARC: ele cumprimentou e espera a pergunta.
+  final bool acordou;
 
   bool get temDetalhes => indicadores.isNotEmpty || linhas.isNotEmpty || barras.isNotEmpty;
 
@@ -80,6 +88,8 @@ class RespostaArc {
       audioMime: audio?['mime_type'] as String?,
       audioBase64: audio?['data_base64'] as String?,
       sessao: j['session_id'] as String?,
+      ignorado: j['ignorado'] == true,
+      acordou: j['acordou'] == true,
     );
   }
 }
@@ -104,13 +114,14 @@ class ClienteArc {
   void novaConversa() => _sessao = null;
 
   /// Pergunta por texto ou por áudio (base64). [comVoz]: o servidor devolve a fala gravada.
-  Future<RespostaArc> perguntar({String? texto, ({String mime, String base64})? audio, bool comVoz = true}) async {
+  Future<RespostaArc> perguntar({String? texto, ({String mime, String base64})? audio, bool comVoz = true, bool exigirPalavraChave = false}) async {
     final jwt = token();
     if (jwt == null) throw const ErroArc('Entre com seu login para usar o ARC.', precisaEntrar: true);
     final base = servidor.trim().replaceAll(RegExp(r'/+$'), '');
     final corpo = <String, Object?>{
       'session_id': _sessao,
       'want_audio': comVoz,
+      'exigir_palavra_chave': exigirPalavraChave,
       'text': ?texto,
       if (audio != null) ...{'audio_base64': audio.base64, 'audio_mime_type': audio.mime},
     };
@@ -136,6 +147,22 @@ class ClienteArc {
         throw const ErroArc('A inteligência do ARC está indisponível agora. Tente de novo em instantes.');
       default:
         throw ErroArc(_detalhe(dados) ?? 'O servidor do ARC respondeu com erro ${r.statusCode}.');
+    }
+  }
+
+  /// Números do painel (estoque) para as telas de dados do visor.
+  Future<Map<String, dynamic>> painel({String periodo = 'hoje'}) async {
+    final jwt = token();
+    if (jwt == null) throw const ErroArc('Entre para ver os números.', precisaEntrar: true);
+    final base = servidor.trim().replaceAll(RegExp(r'/+$'), '');
+    try {
+      final r = await _http.get(Uri.parse('$base/v2/dashboard?periodo=$periodo'), headers: {'Authorization': 'Bearer $jwt'}).timeout(const Duration(seconds: 20));
+      if (r.statusCode == 200) return _json(r);
+      throw ErroArc(_detalhe(_json(r)) ?? 'Erro ${r.statusCode} ao buscar os números.');
+    } on ErroArc {
+      rethrow;
+    } catch (_) {
+      throw const ErroArc('Sem conexão com o servidor do ARC.');
     }
   }
 

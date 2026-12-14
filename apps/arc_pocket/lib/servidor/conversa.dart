@@ -1,51 +1,125 @@
-// Estado da conversa: as falas, o que o ARC está fazendo agora e a voz.
+// O assistente em si: escuta contínua, palavra "ARC", resposta falada.
+// Imita o aparelho: ninguém digita; a pessoa fala "ARC, ..." e ele responde.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../voz/voz.dart';
 import 'cliente_arc.dart';
 import 'sessao.dart';
 
-enum Momento { parado, ouvindo, consultando, falando }
+enum Momento {
+  /// Esperando alguém dizer "ARC".
+  parado,
 
-class Fala {
-  const Fala.minha(this.texto) : resposta = null, erro = null;
-  const Fala.arc(RespostaArc this.resposta) : texto = null, erro = null;
-  const Fala.erro(String this.erro) : texto = null, resposta = null;
-  final String? texto;
-  final RespostaArc? resposta;
-  final String? erro;
-  bool get minha => texto != null;
+  /// Captando uma fala.
+  ouvindo,
+
+  /// Esperando o servidor (transcrição e resposta).
+  consultando,
+
+  /// Falando a resposta.
+  falando,
 }
 
-class EstadoConversa {
-  const EstadoConversa({this.falas = const [], this.momento = Momento.parado, this.aviso, this.mudo = false, this.servidor = servidorPadrao});
-  final List<Fala> falas;
+class EstadoAssistente {
+  const EstadoAssistente({
+    this.momento = Momento.parado,
+    this.ligado = false,
+    this.legenda,
+    this.ultima,
+    this.janelaAberta = false,
+    this.mudo = false,
+    this.erro,
+    this.servidor = servidorPadrao,
+  });
+
   final Momento momento;
-  final String? aviso;
+
+  /// Microfone ligado (o navegador só libera depois de um toque).
+  final bool ligado;
+
+  /// O que aparece embaixo do rosto: a última resposta ou o cumprimento.
+  final String? legenda;
+
+  /// Última resposta com números (abre a tela de resultado).
+  final RespostaArc? ultima;
+
+  /// Logo depois de responder, dá para continuar sem dizer "ARC" de novo.
+  final bool janelaAberta;
   final bool mudo;
+  final String? erro;
   final String servidor;
 
-  EstadoConversa copia({List<Fala>? falas, Momento? momento, String? aviso, bool limparAviso = false, bool? mudo, String? servidor}) => EstadoConversa(
-    falas: falas ?? this.falas,
+  EstadoAssistente copia({
+    Momento? momento,
+    bool? ligado,
+    String? legenda,
+    RespostaArc? ultima,
+    bool limparUltima = false,
+    bool? janelaAberta,
+    bool? mudo,
+    String? erro,
+    bool limparErro = false,
+    String? servidor,
+  }) => EstadoAssistente(
     momento: momento ?? this.momento,
-    aviso: limparAviso ? null : (aviso ?? this.aviso),
+    ligado: ligado ?? this.ligado,
+    legenda: legenda ?? this.legenda,
+    ultima: limparUltima ? null : (ultima ?? this.ultima),
+    janelaAberta: janelaAberta ?? this.janelaAberta,
     mudo: mudo ?? this.mudo,
+    erro: limparErro ? null : (erro ?? this.erro),
     servidor: servidor ?? this.servidor,
   );
 }
 
-final conversaProvider = NotifierProvider<ConversaNotifier, EstadoConversa>(ConversaNotifier.new);
+final assistenteProvider = NotifierProvider<AssistenteNotifier, EstadoAssistente>(AssistenteNotifier.new);
 
-class ConversaNotifier extends Notifier<EstadoConversa> {
+class AssistenteNotifier extends Notifier<EstadoAssistente> {
   ClienteArc? _cliente;
+  DateTime? _janelaAte;
+  static const _janela = Duration(seconds: 10);
 
   @override
-  EstadoConversa build() => EstadoConversa(
-    mudo: lerPreferencia('arc_mudo') == '1',
-    servidor: (lerPreferencia('arc_servidor') ?? '').trim().isEmpty ? servidorPadrao : lerPreferencia('arc_servidor')!.trim(),
-  );
+  EstadoAssistente build() {
+    ref.onDispose(pararEscuta);
+    final daPagina = parametroDaPagina('servidor');
+    if (daPagina != null && daPagina.trim().isNotEmpty) salvarPreferencia('arc_servidor', daPagina.trim());
+    final salvo = (lerPreferencia('arc_servidor') ?? '').trim();
+    return EstadoAssistente(mudo: lerPreferencia('arc_mudo') == '1', servidor: salvo.isEmpty ? servidorPadrao : salvo);
+  }
 
-  ClienteArc get _arc => _cliente ??= ClienteArc(servidor: state.servidor, token: ref.read(sessaoProvider.notifier).token);
+  ClienteArc get arc => _cliente ??= ClienteArc(servidor: state.servidor, token: ref.read(sessaoProvider.notifier).token);
+
+  /// Primeiro toque: liga o microfone. Depois: interrompe a fala.
+  Future<void> tocar() async {
+    if (state.momento == Momento.falando) {
+      pararAudio();
+      return;
+    }
+    if (state.ligado) return;
+    final erro = await iniciarEscuta(
+      aoTrecho: _ouviu,
+      aoMudarFala: (falando) {
+        if (state.momento == Momento.parado || state.momento == Momento.ouvindo) {
+          state = state.copia(momento: falando ? Momento.ouvindo : Momento.parado);
+        }
+      },
+    );
+    state = erro == null ? state.copia(ligado: true, limparErro: true) : state.copia(erro: erro);
+  }
+
+  void desligar() {
+    pararEscuta();
+    pararAudio();
+    state = state.copia(ligado: false, momento: Momento.parado);
+  }
+
+  void alternarMudo() {
+    final mudo = !state.mudo;
+    salvarPreferencia('arc_mudo', mudo ? '1' : '');
+    if (mudo) pararAudio();
+    state = state.copia(mudo: mudo);
+  }
 
   void definirServidor(String url) {
     final limpo = url.trim().isEmpty ? servidorPadrao : url.trim();
@@ -54,85 +128,60 @@ class ConversaNotifier extends Notifier<EstadoConversa> {
     state = state.copia(servidor: limpo);
   }
 
-  void alternarMudo() {
-    final mudo = !state.mudo;
-    salvarPreferencia('arc_mudo', mudo ? '1' : '');
-    if (mudo) pararAudio();
-    state = state.copia(mudo: mudo, momento: mudo && state.momento == Momento.falando ? Momento.parado : null);
-  }
-
   void novaConversa() {
+    arc.novaConversa();
+    _janelaAte = null;
+    state = state.copia(limparUltima: true, legenda: '', janelaAberta: false);
+  }
+
+  void fecharResultado() => state = state.copia(limparUltima: true);
+
+  /// Pergunta sem falar (toque num número do painel): a resposta vem falada.
+  Future<void> perguntarTexto(String texto) => _perguntar(() => arc.perguntar(texto: texto, comVoz: !state.mudo));
+
+  void _ouviu(String mime, String base64) {
+    final exigir = _janelaAte == null || DateTime.now().isAfter(_janelaAte!);
+    _perguntar(() => arc.perguntar(audio: (mime: mime, base64: base64), comVoz: !state.mudo, exigirPalavraChave: exigir), silenciosoSeIgnorado: true);
+  }
+
+  Future<void> _perguntar(Future<RespostaArc> Function() chamada, {bool silenciosoSeIgnorado = false}) async {
+    if (state.momento == Momento.consultando) return;
+    pausarEscuta(true);
     pararAudio();
-    cancelarGravacao();
-    _arc.novaConversa();
-    state = state.copia(falas: const [], momento: Momento.parado, limparAviso: true);
-  }
-
-  Future<void> enviarTexto(String texto) async {
-    final t = texto.trim();
-    if (t.isEmpty || state.momento == Momento.consultando) return;
-    pararAudio();
-    state = state.copia(falas: [...state.falas, Fala.minha(t)], momento: Momento.consultando, limparAviso: true);
-    await _perguntar(() => _arc.perguntar(texto: t, comVoz: !state.mudo));
-  }
-
-  /// Toque no microfone: começa a ouvir; segundo toque envia.
-  Future<void> alternarMicrofone() async {
-    switch (state.momento) {
-      case Momento.consultando:
-        return;
-      case Momento.falando:
-        pararAudio();
-        state = state.copia(momento: Momento.parado);
-        return;
-      case Momento.ouvindo:
-        state = state.copia(momento: Momento.consultando);
-        final audio = await pararGravacao();
-        if (audio == null) {
-          state = state.copia(momento: Momento.parado, aviso: 'Não ouvi nada. Toque e fale de novo.');
-          return;
-        }
-        await _perguntar(() => _arc.perguntar(audio: audio, comVoz: !state.mudo), comAudio: true);
-      case Momento.parado:
-        pararAudio();
-        final erro = await comecarGravacao();
-        state = erro == null ? state.copia(momento: Momento.ouvindo, limparAviso: true) : state.copia(aviso: erro);
-    }
-  }
-
-  void cancelarEscuta() {
-    cancelarGravacao();
-    state = state.copia(momento: Momento.parado);
-  }
-
-  void repetir(RespostaArc r) {
-    if (r.audioBase64 == null || r.audioMime == null) return;
-    state = state.copia(momento: Momento.falando);
-    tocarAudio(r.audioMime!, r.audioBase64!, aoTerminar: _terminouDeFalar);
-  }
-
-  void pararFala() {
-    pararAudio();
-    state = state.copia(momento: Momento.parado);
-  }
-
-  Future<void> _perguntar(Future<RespostaArc> Function() chamada, {bool comAudio = false}) async {
+    state = state.copia(momento: Momento.consultando, limparErro: true);
     try {
       final r = await chamada();
-      final falas = [...state.falas];
-      // pergunta falada: a transcrição do servidor entra como a fala da pessoa
-      if (comAudio) falas.add(Fala.minha((r.transcricao ?? '').trim().isEmpty ? 'Pergunta por voz' : r.transcricao!.trim()));
-      falas.add(Fala.arc(r));
-      final vaiFalar = !state.mudo && r.audioBase64 != null && r.audioMime != null;
-      state = state.copia(falas: falas, momento: vaiFalar ? Momento.falando : Momento.parado, aviso: r.aviso);
-      if (vaiFalar) tocarAudio(r.audioMime!, r.audioBase64!, aoTerminar: _terminouDeFalar);
+      if (r.ignorado) {
+        _voltarAOuvir(abrirJanela: false);
+        return;
+      }
+      state = state.copia(
+        legenda: r.fala,
+        ultima: r.temDetalhes ? r : null,
+        limparUltima: !r.temDetalhes,
+      );
+      if (!state.mudo && r.audioBase64 != null && r.audioMime != null) {
+        state = state.copia(momento: Momento.falando);
+        tocarAudio(r.audioMime!, r.audioBase64!, aoTerminar: () => _voltarAOuvir(abrirJanela: true));
+      } else {
+        _voltarAOuvir(abrirJanela: true);
+      }
     } on ErroArc catch (e) {
       if (e.precisaEntrar) await ref.read(sessaoProvider.notifier).retomar();
-      state = state.copia(falas: [...state.falas, Fala.erro(e.mensagem)], momento: Momento.parado);
+      state = state.copia(erro: e.mensagem, legenda: e.mensagem);
+      _voltarAOuvir(abrirJanela: false);
     }
   }
 
-  void _terminouDeFalar() {
-    if (state.momento == Momento.falando) state = state.copia(momento: Momento.parado);
+  void _voltarAOuvir({required bool abrirJanela}) {
+    _janelaAte = abrirJanela ? DateTime.now().add(_janela) : _janelaAte;
+    final aberta = _janelaAte != null && DateTime.now().isBefore(_janelaAte!);
+    state = state.copia(momento: Momento.parado, janelaAberta: aberta);
+    pausarEscuta(false);
+    if (aberta) {
+      Future.delayed(_janela, () {
+        if (_janelaAte != null && DateTime.now().isAfter(_janelaAte!)) state = state.copia(janelaAberta: false);
+      });
+    }
   }
 }

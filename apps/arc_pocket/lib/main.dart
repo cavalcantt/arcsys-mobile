@@ -9,8 +9,8 @@ import 'package:nucleo_ui/nucleo_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'servidor/sessao.dart';
+import 'ui/tela_aparelho.dart';
 import 'ui/tela_entrar.dart';
-import 'ui/tela_rosto.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -27,6 +27,7 @@ class ArcApp extends StatelessWidget {
     title: 'ARC',
     debugShowCheckedModeBanner: false,
     theme: temaPlataforma(primaria: const Color(0xFF1F4FD8)),
+    color: const Color(0xFF02040A),
     locale: const Locale('pt', 'BR'),
     supportedLocales: const [Locale('pt', 'BR')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -57,6 +58,6 @@ class _PortaoState extends ConsumerState<Portao> {
   Widget build(BuildContext context) {
     final s = ref.watch(sessaoProvider);
     if (s.iniciando) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    return s.logado ? const TelaRosto() : const TelaEntrar();
+    return s.logado ? const TelaAparelho() : const TelaEntrar();
   }
 }

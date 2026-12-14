@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
+import '../servidor/conversa.dart';
 import '../servidor/sessao.dart';
-import 'marca_arc.dart';
+import 'rosto_arc.dart';
 
 class TelaEntrar extends ConsumerStatefulWidget {
   const TelaEntrar({super.key});
@@ -41,7 +42,15 @@ class _TelaEntrarState extends ConsumerState<TelaEntrar> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Center(child: MarcaArc(tamanho: 72)),
+                    Center(
+                      child: Container(
+                        width: 120,
+                        height: 96,
+                        decoration: BoxDecoration(color: corFundoRosto, borderRadius: BorderRadius.circular(24)),
+                        alignment: Alignment.center,
+                        child: const RostoArc(momento: Momento.parado, escala: 0.9),
+                      ),
+                    ),
                     const SizedBox(height: Espaco.g),
                     Text('ARC', textAlign: TextAlign.center, style: tema.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w800, color: Cores.texto)),
                     const SizedBox(height: Espaco.xs),
@@ -82,7 +91,7 @@ class _TelaEntrarState extends ConsumerState<TelaEntrar> {
                     const SizedBox(height: Espaco.gg),
                     TextButton(
                       onPressed: s.carregando ? null : ref.read(sessaoProvider.notifier).entrarSemLogin,
-                      child: const Text('Testar sem login (dados de demonstração)'),
+                      child: const Text('Testar sem login (visitante)'),
                     ),
                   ],
                 ),

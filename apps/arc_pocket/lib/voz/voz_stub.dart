@@ -1,11 +1,16 @@
-// Fora do navegador (testes, e no futuro o Android com plugin próprio).
-bool get gravacaoDisponivel => false;
+// Fora do navegador (testes). O aparelho de verdade terá o próprio firmware.
+typedef AoTrecho = void Function(String mime, String base64);
 
-Future<String?> comecarGravacao() async => 'Gravação de voz ainda não disponível neste aparelho. Digite a pergunta.';
+bool get escutaDisponivel => false;
 
-Future<({String mime, String base64})?> pararGravacao() async => null;
+bool get escutando => false;
 
-void cancelarGravacao() {}
+Future<String?> iniciarEscuta({required AoTrecho aoTrecho, void Function(double)? aoNivel, void Function(bool)? aoMudarFala}) async =>
+    'Este aparelho ainda não consegue ouvir.';
+
+void pararEscuta() {}
+
+void pausarEscuta(bool pausar) {}
 
 void tocarAudio(String mime, String base64, {void Function()? aoTerminar}) => aoTerminar?.call();
 
@@ -16,3 +21,5 @@ final _memoria = <String, String>{};
 String? lerPreferencia(String chave) => _memoria[chave];
 
 void salvarPreferencia(String chave, String valor) => _memoria[chave] = valor;
+
+String? parametroDaPagina(String nome) => null;
