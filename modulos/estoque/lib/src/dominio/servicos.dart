@@ -51,7 +51,7 @@ class KitServico {
 enum EtapaAtendimento {
   aberto('Aberto'),
   kitSeparado('Kit separado'),
-  cerimonia('Velório'),
+  cerimonia('Encaminhado'),
   concluido('Concluído');
 
   const EtapaAtendimento(this.rotulo);
