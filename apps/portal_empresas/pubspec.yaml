@@ -24,6 +24,8 @@ dependencies:
   identificacao:
   patrimonio:
   equipe:
+  servicos:
+  frota:
   financeiro:
 
 dev_dependencies:

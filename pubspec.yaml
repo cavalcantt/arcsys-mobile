@@ -18,6 +18,8 @@ workspace:
   - modulos/identificacao
   - modulos/patrimonio
   - modulos/equipe
+  - modulos/servicos
+  - modulos/frota
   - apps/portal_prefeitura
   - apps/portal_empresas
   - apps/arc_pocket

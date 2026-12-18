@@ -25,6 +25,8 @@ const telasNoCelular = {
   '/estoque/balcao', //
   '/compras/painel', '/compras', '/compras/pedidos', //
   '/patrimonio', '/patrimonio/inventario', '/patrimonio/bens', //
+  '/servicos', '/servicos/ordens', '/servicos/ordem', //
+  '/frota', '/frota/veiculos', '/frota/checklist', //
   '/placas',
 };
 
@@ -40,11 +42,20 @@ const _barras = <ModuloId, List<_Destino>>{
     _Destino('Conferir', Icons.fact_check_outlined, Icons.fact_check_rounded, caminho: '/patrimonio/inventario'),
     _Destino('Bens', Icons.chair_outlined, Icons.chair_rounded, caminho: '/patrimonio/bens'),
   ],
+  ModuloId.servicos: [
+    _Destino('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/servicos'),
+    _Destino('Ordens', Icons.construction_outlined, Icons.construction_rounded, caminho: '/servicos/ordens'),
+  ],
+  ModuloId.frota: [
+    _Destino('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/frota'),
+    _Destino('Checklist', Icons.fact_check_outlined, Icons.fact_check_rounded, caminho: '/frota/checklist'),
+    _Destino('Veículos', Icons.airport_shuttle_outlined, Icons.airport_shuttle_rounded, caminho: '/frota/veiculos'),
+  ],
   ModuloId.identificacao: [_Destino('Placas', Icons.nfc_outlined, Icons.nfc_rounded, caminho: '/placas')],
 };
 
 /// A primeira tela de cada módulo no celular (o seletor de módulos leva para ela).
-const inicioNoCelular = <ModuloId, String>{ModuloId.almoxarifado: '/estoque', ModuloId.compras: '/compras/painel', ModuloId.patrimonio: '/patrimonio', ModuloId.identificacao: '/placas'};
+const inicioNoCelular = <ModuloId, String>{ModuloId.almoxarifado: '/estoque', ModuloId.compras: '/compras/painel', ModuloId.patrimonio: '/patrimonio', ModuloId.servicos: '/servicos', ModuloId.frota: '/frota', ModuloId.identificacao: '/placas'};
 
 final _sombra = [BoxShadow(color: const Color(0xFF0F172A).withValues(alpha: .12), blurRadius: 28, offset: const Offset(0, 10))];
 

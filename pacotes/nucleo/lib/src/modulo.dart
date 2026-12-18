@@ -39,6 +39,10 @@ enum ModuloId {
     descricao: 'Contas a pagar e a receber',
   ),
   protocolo('Protocolo e Documentos', Icons.description_outlined, Icons.description_rounded, empresa: false, cor: Color(0xFF64748B), descricao: 'Processos e documentos'),
+  // Ordens de serviço, preventivas e o patrimônio da manutenção (portal das empresas).
+  servicos('Manutenção e serviços', Icons.construction_outlined, Icons.construction_rounded, prefeitura: false, cor: Color(0xFFC2410C), descricao: 'Ordens de serviço, preventivas e patrimônio'),
+  // Veículos, checklist do motorista e abastecimento (portal das empresas).
+  frota('Gestão de frota', Icons.airport_shuttle_outlined, Icons.airport_shuttle_rounded, prefeitura: false, cor: Color(0xFF4F46E5), descricao: 'Veículos, checklist e abastecimento'),
   // Cadastro de profissionais e quem vê o quê (por enquanto só no portal das empresas).
   equipe('Equipe e acessos', Icons.groups_outlined, Icons.groups_rounded, prefeitura: false, cor: Color(0xFF475569), descricao: 'Pessoas, cargos e quem vê o quê');
 
@@ -152,6 +156,8 @@ enum Cargo {
   almoxarife('Almoxarife'),
   analistaFinanceiro('Analista financeiro'),
   analistaRh('Analista de RH'),
+  tecnicoManutencao('Técnico de manutenção'),
+  motorista('Motorista'),
   operacional('Equipe operacional');
 
   const Cargo(this.rotulo);

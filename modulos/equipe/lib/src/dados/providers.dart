@@ -3,7 +3,7 @@ import 'package:nucleo/nucleo.dart';
 
 import '../dominio/equipe.dart';
 
-const _todos = {ModuloId.almoxarifado, ModuloId.identificacao, ModuloId.compras, ModuloId.patrimonio, ModuloId.equipe};
+const _todos = {ModuloId.almoxarifado, ModuloId.identificacao, ModuloId.compras, ModuloId.patrimonio, ModuloId.servicos, ModuloId.frota, ModuloId.equipe};
 
 /// Equipe da demonstração. Guilherme Cardassi é o usuário padrão enquanto o
 /// login de verdade não entra.
@@ -12,7 +12,9 @@ const equipeDemo = [
   Profissional(codigo: '2', nome: 'Roberto Cardoso', cargo: Cargo.gerente, modulos: _todos, setor: 'ADM'),
   Profissional(codigo: '3', nome: 'Patrícia Gomes', cargo: Cargo.comprador, modulos: {ModuloId.compras, ModuloId.almoxarifado}, setor: 'ADM'),
   Profissional(codigo: '4', nome: 'Juliana Prado', cargo: Cargo.almoxarife, modulos: {ModuloId.almoxarifado, ModuloId.identificacao, ModuloId.patrimonio}, setor: 'PRP'),
-  Profissional(codigo: '5', nome: 'Marcos Lima', cargo: Cargo.operacional, modulos: {ModuloId.almoxarifado, ModuloId.identificacao}, setor: 'OPE'),
+  Profissional(codigo: '5', nome: 'Marcos Lima', cargo: Cargo.operacional, modulos: {ModuloId.almoxarifado, ModuloId.identificacao, ModuloId.servicos}, setor: 'OPE'),
+  Profissional(codigo: '6', nome: 'Sérgio Almeida', cargo: Cargo.tecnicoManutencao, modulos: {ModuloId.servicos, ModuloId.identificacao, ModuloId.almoxarifado}, setor: 'MAN'),
+  Profissional(codigo: '7', nome: 'Antônio Faria', cargo: Cargo.motorista, modulos: {ModuloId.frota}, setor: 'FRO'),
 ];
 
 final profissionaisProvider = NotifierProvider<ProfissionaisNotifier, List<Profissional>>(ProfissionaisNotifier.new);
