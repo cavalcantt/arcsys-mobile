@@ -1,11 +1,11 @@
 {
-    "name": "Estoque Cardassi",
-    "short_name": "Estoque",
-    "start_url": ".",
+    "name": "Cardassi",
+    "short_name": "Cardassi",
+    "start_url": "/",
     "display": "standalone",
     "background_color": "#F6F8FC",
     "theme_color": "#002B6D",
-    "description": "Estoque e almoxarifado: saldo por local e lote, leitura de etiqueta, lançamentos, validade e inventário.",
+    "description": "App da Cardassi: estoque, compras, ordens de serviço, frota e patrimônio. Cada pessoa vê o que o cargo dela libera.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
@@ -31,5 +31,6 @@
             "type": "image/png",
             "purpose": "maskable"
         }
-    ]
+    ],
+    "id": "/"
 }
