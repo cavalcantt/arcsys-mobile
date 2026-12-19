@@ -44,6 +44,9 @@ class _EntrarComSenha extends ConsumerStatefulWidget {
 class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
   final _email = TextEditingController();
   final _senha = TextEditingController();
+  final _novaSenha = TextEditingController();
+  final _repetirSenha = TextEditingController();
+  SessaoBanco? _sessaoPendente;
   var _carregando = false;
   String? _erro;
 
@@ -53,7 +56,12 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
     Future.microtask(() async {
       try {
         final f = await ref.read(bancoEstoqueProvider).retomar();
-        if (f != null && mounted) ref.read(usuarioProvider.notifier).entrar(usuarioDoBanco(ref, f));
+        if (f == null || !mounted) return;
+        if (f.trocarSenha) {
+          setState(() => _sessaoPendente = f);
+        } else {
+          ref.read(usuarioProvider.notifier).entrar(usuarioDoBanco(ref, f));
+        }
       } catch (e) {
         if (mounted) setState(() => _erro = e is StateError ? e.message : '$e');
       }
@@ -64,6 +72,8 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
   void dispose() {
     _email.dispose();
     _senha.dispose();
+    _novaSenha.dispose();
+    _repetirSenha.dispose();
     super.dispose();
   }
 
@@ -74,7 +84,34 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
     });
     try {
       final f = await ref.read(bancoEstoqueProvider).entrar(_email.text, _senha.text);
-      if (mounted) ref.read(usuarioProvider.notifier).entrar(usuarioDoBanco(ref, f));
+      if (!mounted) return;
+      if (f.trocarSenha) {
+        setState(() => _sessaoPendente = f);
+      } else {
+        ref.read(usuarioProvider.notifier).entrar(usuarioDoBanco(ref, f));
+      }
+    } catch (e) {
+      if (mounted) setState(() => _erro = e is StateError ? e.message : '$e');
+    } finally {
+      if (mounted) setState(() => _carregando = false);
+    }
+  }
+
+  Future<void> _salvarNovaSenha() async {
+    final s1 = _novaSenha.text;
+    final s2 = _repetirSenha.text;
+    if (s1.length < 6) return setState(() => _erro = 'A senha precisa ter pelo menos 6 caracteres.');
+    if (s1 != s2) return setState(() => _erro = 'As duas senhas não são iguais.');
+    setState(() {
+      _carregando = true;
+      _erro = null;
+    });
+    try {
+      await ref.read(bancoEstoqueProvider).definirNovaSenha(s1);
+      final pendente = _sessaoPendente;
+      if (pendente != null && mounted) {
+        ref.read(usuarioProvider.notifier).entrar(usuarioDoBanco(ref, pendente));
+      }
     } catch (e) {
       if (mounted) setState(() => _erro = e is StateError ? e.message : '$e');
     } finally {
@@ -83,31 +120,53 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
   }
 
   @override
-  Widget build(BuildContext context) => AutofillGroup(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        OutlinedButton.icon(
-          onPressed: _carregando
-              ? null
-              : () => ref.read(bancoEstoqueProvider).entrarComGoogle().catchError((Object e) {
-                  if (mounted) setState(() => _erro = '$e');
-                }),
-          icon: const Icon(Icons.account_circle_outlined),
-          label: const Text('Entrar com o Google'),
-        ),
-        const SizedBox(height: Espaco.m),
-        Text('ou com e-mail e senha', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Cores.textoSuave)),
-        const SizedBox(height: Espaco.p),
-        TextField(controller: _email, keyboardType: TextInputType.emailAddress, autofillHints: const [AutofillHints.username], decoration: const InputDecoration(labelText: 'E-mail')),
-        const SizedBox(height: Espaco.m),
-        TextField(controller: _senha, obscureText: true, autofillHints: const [AutofillHints.password], decoration: const InputDecoration(labelText: 'Senha'), onSubmitted: (_) => _entrar()),
-        if (_erro != null) Padding(padding: const EdgeInsets.only(top: Espaco.p), child: Text(_erro!, style: const TextStyle(color: Cores.perigo, fontWeight: FontWeight.w600))),
-        const SizedBox(height: Espaco.m),
-        FilledButton.icon(onPressed: _carregando ? null : _entrar, icon: const Icon(Icons.login_rounded), label: Text(_carregando ? 'Entrando…' : 'Entrar')),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final pendente = _sessaoPendente;
+    if (pendente != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Primeiro acesso · Crie sua senha', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: Espaco.xs),
+          Text('Olá, ${pendente.nome.split(' ').first}! Troque a senha provisória por uma senha sua (mínimo 6 caracteres).', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Cores.textoSuave)),
+          const SizedBox(height: Espaco.m),
+          TextField(controller: _novaSenha, obscureText: true, decoration: const InputDecoration(labelText: 'Nova senha (mínimo 6 caracteres)')),
+          const SizedBox(height: Espaco.m),
+          TextField(controller: _repetirSenha, obscureText: true, decoration: const InputDecoration(labelText: 'Repita a nova senha'), onSubmitted: (_) => _salvarNovaSenha()),
+          if (_erro != null) Padding(padding: const EdgeInsets.only(top: Espaco.p), child: Text(_erro!, style: const TextStyle(color: Cores.perigo, fontWeight: FontWeight.w600))),
+          const SizedBox(height: Espaco.m),
+          FilledButton.icon(onPressed: _carregando ? null : _salvarNovaSenha, icon: const Icon(Icons.check_rounded), label: Text(_carregando ? 'Salvando…' : 'Salvar senha e entrar')),
+          TextButton(
+            onPressed: _carregando
+                ? null
+                : () async {
+                    await ref.read(bancoEstoqueProvider).sair();
+                    if (mounted) setState(() => _sessaoPendente = null);
+                  },
+            child: const Text('Sair'),
+          ),
+        ],
+      );
+    }
+    return AutofillGroup(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _email,
+            keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.username],
+            decoration: const InputDecoration(labelText: 'Usuário ou e-mail', hintText: 'ex.: joao.silva'),
+          ),
+          const SizedBox(height: Espaco.m),
+          TextField(controller: _senha, obscureText: true, autofillHints: const [AutofillHints.password], decoration: const InputDecoration(labelText: 'Senha'), onSubmitted: (_) => _entrar()),
+          if (_erro != null) Padding(padding: const EdgeInsets.only(top: Espaco.p), child: Text(_erro!, style: const TextStyle(color: Cores.perigo, fontWeight: FontWeight.w600))),
+          const SizedBox(height: Espaco.m),
+          FilledButton.icon(onPressed: _carregando ? null : _entrar, icon: const Icon(Icons.login_rounded), label: Text(_carregando ? 'Entrando…' : 'Entrar')),
+        ],
+      ),
+    );
+  }
 }
 
 /// Os dois acessos do app: um de administração e um de operação. O resto do

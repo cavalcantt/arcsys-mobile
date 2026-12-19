@@ -10,7 +10,6 @@
 import 'dart:async';
 
 import 'package:cadastros/cadastros.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -69,18 +68,23 @@ class BancoEstoque {
 
   // ───────────── Login ─────────────
 
-  /// Entra com e-mail e senha. Devolve a sessão completa do funcionário.
-  Future<SessaoBanco> entrar(String email, String senha) async {
+  /// Entra com usuário interno (ex.: joao.silva) ou e-mail completo e senha.
+  Future<SessaoBanco> entrar(String login, String senha) async {
+    final limpo = login.trim().toLowerCase();
+    final email = limpo.contains('@') ? limpo : '$limpo@cardassi.arcsys';
     try {
-      await _sb.auth.signInWithPassword(email: email.trim(), password: senha);
+      await _sb.auth.signInWithPassword(email: email, password: senha);
     } on AuthException catch (e) {
-      throw StateError(e.message == 'Invalid login credentials' ? 'E-mail ou senha incorretos.' : e.message);
+      throw StateError(e.message == 'Invalid login credentials' ? 'Usuário ou senha incorretos.' : e.message);
     }
     return carregarSessao();
   }
 
-  Future<void> entrarComGoogle() async =>
-      _sb.auth.signInWithOAuth(OAuthProvider.google, redirectTo: kIsWeb ? '${Uri.base.origin}/' : 'app.arcsys.gestao://login-callback');
+  Future<void> definirNovaSenha(String novaSenha) async {
+    if (novaSenha.length < 6) throw StateError('A senha precisa ter pelo menos 6 caracteres.');
+    await _sb.auth.updateUser(UserAttributes(password: novaSenha));
+    await _sb.schema('nucleo').rpc('concluir_primeiro_acesso');
+  }
 
   Future<SessaoBanco?> retomar() async => _sb.auth.currentSession == null ? null : carregarSessao();
 

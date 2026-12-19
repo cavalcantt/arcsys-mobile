@@ -8,6 +8,8 @@ typedef SessaoBanco = ({
   String nome,
   Cargo cargo,
   int grupo,
+  bool trocarSenha,
+  String dominioLogin,
   Set<ModuloId> contratados,
   Map<PermissaoSistema, Set<Cargo>> permissoes,
   Map<String, Set<Cargo>> regrasTelas,
@@ -27,15 +29,24 @@ Future<SessaoBanco> carregarSessaoNoBanco(SupabaseClient sb) async {
   final uid = sb.auth.currentUser?.id;
   if (uid == null) throw StateError('Faça login para continuar.');
   await sb.schema('nucleo').rpc('vincular_login');
-  final f = await sb.schema('nucleo').from('funcionarios').select('cod_funcionario, cod_grupo_empresa, nome, cargos(perfil)').eq('cod_usuario', uid).eq('ativo', true).order('cod_grupo_empresa').limit(1).maybeSingle();
-  if (f == null) {
+  final meta = (await sb.schema('nucleo').rpc('minha_sessao')) as Map<String, dynamic>?;
+  final ehArcsys = meta?['eh_arcsys'] == true;
+  final trocarSenha = meta?['trocar_senha'] == true;
+  final grupoMeta = meta?['grupo_atual'] as int?;
+  final dominioLogin = (meta?['dominio_login'] as String?) ?? 'cardassi.arcsys';
+
+  var consulta = sb.schema('nucleo').from('funcionarios').select('cod_funcionario, cod_grupo_empresa, nome, cargos(perfil)').eq('cod_usuario', uid).eq('ativo', true);
+  if (grupoMeta != null) consulta = consulta.eq('cod_grupo_empresa', grupoMeta);
+  final f = await consulta.order('cod_grupo_empresa').limit(1).maybeSingle();
+  if (f == null && !(ehArcsys && grupoMeta != null)) {
     final email = sb.auth.currentUser?.email ?? 'este e-mail';
     await sb.auth.signOut();
     throw StateError('$email não está cadastrado como funcionário. Peça ao administrador para cadastrar você com este e-mail.');
   }
-  final grp = f['cod_grupo_empresa'] as int;
-  final codFunc = f['cod_funcionario'] as int;
-  final perfil = (f['cargos'] as Map<String, dynamic>?)?['perfil'] as String? ?? 'operacional';
+  final grp = (f?['cod_grupo_empresa'] as int?) ?? grupoMeta!;
+  final codFunc = (f?['cod_funcionario'] as int?) ?? 0;
+  final nome = (f?['nome'] as String?) ?? sb.auth.currentUser?.email ?? 'Equipe ArcSys';
+  final perfil = ehArcsys ? 'administrador' : ((f?['cargos'] as Map<String, dynamic>?)?['perfil'] as String? ?? 'operacional');
   final hoje = _diaIso(DateTime.now());
   final extras = await Future.wait([
     sb.schema('nucleo').from('grupos_empresa_modulos').select('data_fim, modulos(sigla)').eq('cod_grupo_empresa', grp),
@@ -63,5 +74,5 @@ Future<SessaoBanco> carregarSessaoNoBanco(SupabaseClient sb) async {
   for (final e in (extras[3] as List).cast<Map<String, dynamic>>()) {
     (e['liberada'] == true ? telasExtras : telasOcultas).add('${e['rota']}');
   }
-  return (nome: f['nome'] as String, cargo: _porNome(Cargo.values, perfil, Cargo.operacional), grupo: grp, contratados: contratados, permissoes: permissoes, regrasTelas: regrasTelas, telasExtras: telasExtras, telasOcultas: telasOcultas);
+  return (nome: nome, cargo: _porNome(Cargo.values, perfil, Cargo.operacional), grupo: grp, trocarSenha: trocarSenha, dominioLogin: dominioLogin, contratados: contratados, permissoes: permissoes, regrasTelas: regrasTelas, telasExtras: telasExtras, telasOcultas: telasOcultas);
 }
