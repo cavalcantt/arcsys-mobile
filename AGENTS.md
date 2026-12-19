@@ -148,3 +148,7 @@ cd apps/portal_prefeitura && flutter test
 ## 8. Como dividir o trabalho entre IAs
 
 Veja `docs/COLABORACAO.md`.
+
+## Passagem
+
+Resumo do estado do projeto, do banco, do git e do deploy (web e app): `portal_gestao_web/docs/PASSAGEM_ANTIGRAVITY.md` (repositório cavalcantt/portal-gestao-web). Regra fixa: o portal web (React) cria e cadastra; este app (Flutter) executa.
