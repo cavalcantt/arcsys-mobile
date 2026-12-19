@@ -9,7 +9,9 @@
           "portal-municipal"
         ],
         "empresas": [
-          "portal-empresas",
+          "portal-empresas"
+        ],
+        "arcsys_mobile": [
           "arcsys-mobile"
         ],
         "apresentacao": [
