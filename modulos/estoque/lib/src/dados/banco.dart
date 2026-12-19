@@ -144,6 +144,29 @@ class BancoEstoque {
   List<Map<String, dynamic>> _itens(List<ItemRequisicao> itens) => [for (final i in itens) {'cod_item': int.parse(i.item), 'quantidade': i.quantidade}];
   Map<String, double>? _porItem(Map<String, double>? q) => q == null ? null : {for (final e in q.entries) '${int.parse(e.key)}': e.value};
 
+  // ───────────── Placas (etiquetas QR e NFC) ─────────────
+
+  /// Lê a placa no banco: registra a leitura e devolve o que ela abre, com o
+  /// filtro (categoria, família ou item). O banco já manda a sigla do local,
+  /// o prefixo da categoria e o nome do filtro.
+  Future<({String acao, String local, String? endereco, String? categoria, String? familia, String? item, String? nomeDoFiltro})> abrirEtiqueta(String codigo) async {
+    try {
+      final r = (await _sb.schema('nucleo').rpc('abrir_etiqueta_pelo_codigo', params: {'p_codigo': codigo, 'p_meio': 'qr'})) as Linha;
+      String? texto(String chave) => r[chave] == null ? null : '${r[chave]}';
+      return (
+        acao: r['acao'] as String,
+        local: texto('local_sigla') ?? texto('cod_local')!,
+        endereco: texto('endereco'),
+        categoria: texto('categoria_prefixo'),
+        familia: texto('cod_familia'),
+        item: texto('cod_item'),
+        nomeDoFiltro: texto('nome_filtro'),
+      );
+    } on PostgrestException catch (e) {
+      throw StateError(e.message);
+    }
+  }
+
   // ───────────── Carga do banco ─────────────
 
   Future<List<Linha>> _tudo(String schema, String tabela, {String colunas = '*', String? ordem}) async {
@@ -228,6 +251,7 @@ class BancoEstoque {
               observacao: i['observacao'],
               referencia: i['referencia'],
               ativo: i['ativo'],
+              familia: i['cod_familia'] == null ? null : '${i['cod_familia']}',
             ),
         ],
         fornecedores: [

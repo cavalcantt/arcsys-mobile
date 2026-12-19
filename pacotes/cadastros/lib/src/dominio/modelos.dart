@@ -63,7 +63,11 @@ class ItemCadastro {
     this.ativo = true,
     this.referencia,
     this.forma,
+    this.familia,
   });
+
+  /// Código da família (subcategoria, ex.: Escritório › Canetas), quando tem.
+  final String? familia;
 
   /// Número sequencial, guardado como texto de dígitos (no banco, inteiro).
   final String codigo;
@@ -114,8 +118,10 @@ class ItemCadastro {
     bool? ativo,
     String? referencia,
     FormaVolume? forma,
+    String? familia,
   }) => ItemCadastro(
     codigo: codigo,
+    familia: familia ?? this.familia,
     descricao: descricao ?? this.descricao,
     categoria: categoria ?? this.categoria,
     unidade: unidade ?? this.unidade,

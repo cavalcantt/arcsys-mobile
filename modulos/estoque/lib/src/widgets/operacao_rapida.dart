@@ -6,6 +6,7 @@ import 'package:nucleo_ui/nucleo_ui.dart';
 
 import '../dados/providers.dart';
 import '../dominio/enderecos.dart';
+import '../dominio/filtro_da_placa.dart';
 import '../dominio/motor.dart';
 import 'apoio.dart';
 import 'formularios.dart';
@@ -42,6 +43,7 @@ Future<RespostaPlaca?> abrirOperacaoRapida(
   required String? endereco,
   required String? item,
   required String? Function(OperacaoRapida op) confirmar,
+  FiltroDaPlaca? filtro,
 }) {
   final cad = ref.read(cadastrosProvider);
   final daPrateleira = ref.read(enderecosProvider).itemEm(local, endereco);
@@ -66,8 +68,8 @@ Future<RespostaPlaca?> abrirOperacaoRapida(
         // itens deste local para escolher num toque quando a prateleira não diz
         final sugestoes = <String>{
           for (final s in motor.saldos)
-            if (s.local == local) s.item,
-        }.take(4).toList();
+            if (s.local == local && (filtro == null || (cad.item(s.item) != null && filtro.aceita(cad.item(s.item)!)))) s.item,
+        }.take(filtro == null ? 4 : 8).toList();
         final verbo = ehEntrada ? 'entrada' : 'saída';
         return ConteudoCartaoAcao(
           ilustracao: Caixa3D(forma: ehEntrada ? FormaCaixa3D.pilha : FormaCaixa3D.caixa, tamanho: 84),

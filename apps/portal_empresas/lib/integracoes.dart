@@ -28,6 +28,8 @@ final List<Override> integracoes = [
   }),
   // As placas abrem as ações que cada módulo contratado oferece.
   acoesPlacaProvider.overrideWith((ref) => [for (final m in catalogoModulos.values) ...m.acoesPlaca]),
+  // Com login, a placa lida é resolvida no banco (com o filtro que foi cadastrado no portal web).
+  abrirPlacaNoBancoProvider.overrideWith((ref) => ref.watch(bancoAtivoProvider) ? ref.read(bancoEstoqueProvider).abrirEtiqueta : null),
   // Compras recebe do Estoque o que está abaixo do mínimo e quanto pedir.
   necessidadesCompraProvider.overrideWith((ref) {
     final motor = ref.watch(motorProvider);

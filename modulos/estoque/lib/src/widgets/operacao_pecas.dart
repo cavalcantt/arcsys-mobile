@@ -6,14 +6,18 @@ import 'package:nucleo_ui/nucleo_ui.dart';
 
 import '../dados/providers.dart';
 import '../dominio/enderecos.dart';
+import '../dominio/filtro_da_placa.dart';
 import '../dominio/leitura.dart';
 
 /// Escolha do item na operação pela placa: primeiro o item da prateleira,
 /// depois os itens das categorias que aquele estoque guarda. Dá para buscar
 /// pelo número ou nome e para ler o código de barras do produto.
 class SeletorItemLocal extends ConsumerStatefulWidget {
-  const SeletorItemLocal({super.key, required this.local, required this.selecionado, required this.aoEscolher, this.endereco});
+  const SeletorItemLocal({super.key, required this.local, required this.selecionado, required this.aoEscolher, this.endereco, this.filtro});
   final String local;
+
+  /// Filtro da placa: só a categoria, a família ou o item dela.
+  final FiltroDaPlaca? filtro;
   final String? endereco;
   final String? selecionado;
   final ValueChanged<String> aoEscolher;
@@ -59,7 +63,7 @@ class _SeletorItemLocalState extends ConsumerState<SeletorItemLocal> {
     final daPrateleira = ref.watch(enderecosProvider).itemEm(widget.local, widget.endereco);
     final doLocal = [
       for (final i in cad.itens)
-        if (i.ativo && (local?.guarda(i.categoria) ?? true) && RegrasCadastro.corresponde(i, _busca)) i,
+        if (i.ativo && (local?.guarda(i.categoria) ?? true) && (widget.filtro?.aceita(i) ?? true) && RegrasCadastro.corresponde(i, _busca)) i,
     ]..sort((a, b) => (a.codigo == daPrateleira ? 0 : 1).compareTo(b.codigo == daPrateleira ? 0 : 1));
     final atual = widget.selecionado == null ? null : cad.item(widget.selecionado!);
 

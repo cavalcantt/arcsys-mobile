@@ -14,6 +14,12 @@ final acoesPlacaProvider = Provider<List<AcaoPlaca>>((ref) => const []);
 const _urlFixa = String.fromEnvironment('URL_PLACAS');
 final urlBasePlacasProvider = Provider<String>((ref) => _urlFixa.isNotEmpty ? _urlFixa : (kIsWeb ? Uri.base.origin : 'https://portal-gestao-cardassi.web.app'));
 
+/// Com login, a placa é lida no banco (nucleo.abrir_etiqueta_pelo_codigo),
+/// que registra quem leu e devolve o que ela abre. O app liga
+/// (`overrideWith`) quando o banco está ativo; nulo = demonstração.
+typedef PlacaAberta = ({String acao, String local, String? endereco, String? categoria, String? familia, String? item, String? nomeDoFiltro});
+final abrirPlacaNoBancoProvider = Provider<Future<PlacaAberta> Function(String codigo)?>((ref) => null);
+
 final placasProvider = NotifierProvider<PlacasNotifier, List<Placa>>(PlacasNotifier.new);
 
 class PlacasNotifier extends Notifier<List<Placa>> {

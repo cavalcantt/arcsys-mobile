@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
 import '../dados/providers.dart';
+import '../dominio/filtro_da_placa.dart';
 import '../dominio/motor.dart';
 import '../dominio/movimento.dart';
 import '../widgets/operacao_local.dart';
@@ -52,6 +53,10 @@ class OperacaoTela extends ConsumerStatefulWidget {
 class _OperacaoTelaState extends ConsumerState<OperacaoTela> {
   TipoOperacao? _tipo;
   String? _item;
+
+  /// Filtro que a placa guarda (categoria, família ou item); vem no endereço.
+  FiltroDaPlaca? _filtro;
+  bool _itemDoFiltroAplicado = false;
   double _qtd = 1;
   String? _setor;
   String? _motivo;
@@ -134,6 +139,7 @@ class _OperacaoTelaState extends ConsumerState<OperacaoTela> {
       local: local,
       endereco: endereco,
       item: _item,
+      filtro: _filtro,
       confirmar: (op) {
         setState(() {
           _tipo = op.entrada ? TipoOperacao.entrada : TipoOperacao.saida;
@@ -178,7 +184,13 @@ class _OperacaoTelaState extends ConsumerState<OperacaoTela> {
     final local = cad.local(q['local'] ?? '') ?? cad.locaisAtivos.first;
     final endereco = q['end'];
     final placa = q['placa'];
-    final onde = [local.nome, if (endereco != null) 'prateleira $endereco', if (placa != null) 'placa $placa'].join(' · ');
+    _filtro = FiltroDaPlaca.doEndereco(q);
+    // placa de um item só: ele já vem escolhido
+    if (!_itemDoFiltroAplicado && _filtro?.item != null && _item == null) {
+      _item = _filtro!.item;
+      _itemDoFiltroAplicado = true;
+    }
+    final onde = [local.nome, if (endereco != null) 'prateleira $endereco', if (_filtro?.nome != null) _filtro!.nome!, if (placa != null) 'placa $placa'].join(' · ');
     _talvezAbrirPopup(tipo, local.codigo, endereco, placa);
 
     return TelaPadrao(
@@ -233,7 +245,7 @@ class _OperacaoTelaState extends ConsumerState<OperacaoTela> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SeletorItemLocal(local: local.codigo, endereco: endereco, selecionado: i?.codigo, aoEscolher: (c) => setState(() => _item = c.isEmpty ? null : c)),
+          SeletorItemLocal(local: local.codigo, endereco: endereco, filtro: _filtro, selecionado: i?.codigo, aoEscolher: (c) => setState(() => _item = c.isEmpty ? null : c)),
           if (fora) ...[const SizedBox(height: Espaco.m), Aviso(titulo: 'Este estoque não guarda ${i.categoria.nome}', texto: 'Confira se a placa é deste local. Dá para confirmar assim mesmo.')],
           if (i != null) ...[
             const SizedBox(height: Espaco.g),

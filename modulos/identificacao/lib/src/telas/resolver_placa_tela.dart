@@ -26,9 +26,35 @@ class _ResolverPlacaTelaState extends ConsumerState<ResolverPlacaTela> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _resolver());
   }
 
-  void _resolver() {
+  /// Endereço da operação com o filtro da placa (categoria, família, item e o nome dele).
+  static String _comFiltro(String rota, PlacaAberta p) {
+    final uri = Uri.parse(rota);
+    return uri.replace(queryParameters: {
+      ...uri.queryParameters,
+      if (p.categoria != null) 'cat': p.categoria!,
+      if (p.familia != null) 'fam': p.familia!,
+      if (p.item != null) 'item': p.item!,
+      if (p.nomeDoFiltro != null) 'filtro': p.nomeDoFiltro!,
+    }).toString();
+  }
+
+  Future<void> _resolver() async {
     if (!mounted) return;
     final codigo = widget.codigo.toUpperCase();
+    // com login: a placa vem do banco, que registra a leitura e diz o filtro
+    final abrirNoBanco = ref.read(abrirPlacaNoBancoProvider);
+    if (abrirNoBanco != null) {
+      try {
+        final p = await abrirNoBanco(codigo);
+        if (!mounted) return;
+        final acao = RegrasPlaca.acao(p.acao, ref.read(acoesPlacaProvider));
+        if (acao == null) return setState(() => _problema = 'A ação desta placa não está contratada.');
+        context.go(_comFiltro(acao.rota(p.local, p.endereco, codigo), p));
+      } catch (e) {
+        if (mounted) setState(() => _problema = e is StateError ? e.message : 'Não deu para abrir a placa $codigo. Confira a internet e tente de novo.');
+      }
+      return;
+    }
     final placa = ref.read(placasProvider).where((p) => p.codigo == codigo).firstOrNull;
     if (placa == null) return setState(() => _problema = 'A placa $codigo não está cadastrada. Avise o responsável pelo estoque.');
     if (!placa.ativa) return setState(() => _problema = 'A placa $codigo está desativada.');
