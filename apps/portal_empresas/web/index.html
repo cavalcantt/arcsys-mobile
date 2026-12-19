@@ -42,6 +42,20 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
+  <script>
+    (function () {
+      if (!history.replaceState || !history.pushState) return;
+      if (!history.state || !history.state.__arcsysApp) {
+        history.replaceState({ __arcsysBase: true }, '', location.href);
+        history.pushState({ __arcsysApp: true }, '', location.href);
+      }
+      window.addEventListener('popstate', function (e) {
+        if (e.state && e.state.__arcsysBase) {
+          history.pushState({ __arcsysApp: true }, '', location.href);
+        }
+      }, true);
+    })();
+  </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

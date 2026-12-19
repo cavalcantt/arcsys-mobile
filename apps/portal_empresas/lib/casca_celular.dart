@@ -122,7 +122,23 @@ class CascaCelular extends ConsumerWidget {
     final atual = destinos.indexWhere((d) => d.caminho == caminho);
 
     final cor = Theme.of(context).colorScheme.primary;
-    return Scaffold(
+    final inicioMod = inicioNoCelular[atualMod] ?? '/estoque';
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        final router = GoRouter.of(context);
+        if (router.canPop()) {
+          router.pop();
+        } else if (caminho != inicioMod) {
+          context.go(inicioMod);
+        } else {
+          final m = ScaffoldMessenger.of(context);
+          m.clearSnackBars();
+          m.showSnackBar(const SnackBar(content: Text('Para encerrar a sessão, toque em Mais › Sair.')));
+        }
+      },
+      child: Scaffold(
       backgroundColor: Cores.fundo,
       body: DecoratedBox(
         // leve tom da marca no topo, como nos apps
@@ -224,6 +240,7 @@ class CascaCelular extends ConsumerWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }

@@ -27,7 +27,10 @@ const _url = String.fromEnvironment('SUPABASE_URL', defaultValue: 'https://umakc
 const _chave = String.fromEnvironment('SUPABASE_CHAVE', defaultValue: 'sb_publishable_N9Q7UhOvFV4inDvnV9mfhw_Fdu7N8pq');
 
 /// Chame no main(), antes do runApp.
-Future<void> iniciarSupabase() => Supabase.initialize(url: _url, anonKey: _chave);
+Future<void> iniciarSupabase() async {
+  await Supabase.initialize(url: _url, anonKey: _chave);
+  await limparSessaoTemporariaSePreciso(_sb);
+}
 
 SupabaseClient get _sb => Supabase.instance.client;
 
@@ -69,7 +72,7 @@ class BancoEstoque {
   // ───────────── Login ─────────────
 
   /// Entra com usuário interno (ex.: joao.silva) ou e-mail completo e senha.
-  Future<SessaoBanco> entrar(String login, String senha) async {
+  Future<SessaoBanco> entrar(String login, String senha, {bool manterConectado = true}) async {
     final limpo = login.trim().toLowerCase();
     final email = limpo.contains('@') ? limpo : '$limpo@cardassi.arcsys';
     try {
@@ -77,6 +80,7 @@ class BancoEstoque {
     } on AuthException catch (e) {
       throw StateError(e.message == 'Invalid login credentials' ? 'Usuário ou senha incorretos.' : e.message);
     }
+    await salvarPreferenciaLogin(manter: manterConectado, login: login);
     return carregarSessao();
   }
 

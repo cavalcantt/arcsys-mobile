@@ -19,6 +19,7 @@ dependencies:
   http: ^1.6.0
   qr_flutter: ^4.1.0
   supabase_flutter: ^2.10.0
+  shared_preferences: ^2.3.0
   web_socket_channel: ^3.0.3
   record: ^7.1.2
   audioplayers: ^6.7.1

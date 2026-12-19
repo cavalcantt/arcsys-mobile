@@ -50,12 +50,22 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
   final _novaSenha = TextEditingController();
   final _repetirSenha = TextEditingController();
   SessaoBanco? _sessaoPendente;
+  var _manterConectado = true;
   var _carregando = false;
   String? _erro;
 
   @override
   void initState() {
     super.initState();
+    Future.microtask(() async {
+      final manter = await lerManterConectado();
+      final salvo = await lerUltimoUsuario();
+      if (!mounted) return;
+      setState(() {
+        _manterConectado = manter;
+        if (_email.text.isEmpty && salvo.isNotEmpty) _email.text = salvo;
+      });
+    });
     if (Uri.base.queryParameters.containsKey('demo')) return;
     Future.microtask(() async {
       try {
@@ -87,7 +97,7 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
       _erro = null;
     });
     try {
-      final f = await ref.read(bancoEstoqueProvider).entrar(_email.text, _senha.text);
+      final f = await ref.read(bancoEstoqueProvider).entrar(_email.text, _senha.text, manterConectado: _manterConectado);
       if (!mounted) return;
       if (f.trocarSenha) {
         setState(() => _sessaoPendente = f);
@@ -164,6 +174,26 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
           ),
           const SizedBox(height: Espaco.m),
           TextField(controller: _senha, obscureText: true, autofillHints: const [AutofillHints.password], decoration: const InputDecoration(labelText: 'Senha'), onSubmitted: (_) => _entrar()),
+          const SizedBox(height: Espaco.p),
+          InkWell(
+            borderRadius: BorderRadius.circular(Raio.p),
+            onTap: () => setState(() => _manterConectado = !_manterConectado),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                children: [
+                  Checkbox(
+                    value: _manterConectado,
+                    visualDensity: VisualDensity.compact,
+                    onChanged: (v) => setState(() => _manterConectado = v ?? true),
+                  ),
+                  Expanded(
+                    child: Text('Manter conectado e salvar usuário', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Cores.textoSuave)),
+                  ),
+                ],
+              ),
+            ),
+          ),
           if (_erro != null) Padding(padding: const EdgeInsets.only(top: Espaco.p), child: Text(_erro!, style: const TextStyle(color: Cores.perigo, fontWeight: FontWeight.w600))),
           const SizedBox(height: Espaco.m),
           FilledButton.icon(onPressed: _carregando ? null : _entrar, icon: const Icon(Icons.login_rounded), label: Text(_carregando ? 'Entrando…' : 'Entrar')),
@@ -292,22 +322,25 @@ class EntrarTela extends ConsumerWidget {
       ),
     );
 
-    return Scaffold(
-      body: FundoAmbiente(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(Espaco.gg),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: largo ? 1040 : 440),
-              child: largo
-                  ? Row(
-                      children: [
-                        Expanded(flex: 11, child: vitrine),
-                        const SizedBox(width: Espaco.xg),
-                        Expanded(flex: 9, child: cartao),
-                      ],
-                    )
-                  : cartao,
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        body: FundoAmbiente(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(Espaco.gg),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: largo ? 1040 : 440),
+                child: largo
+                    ? Row(
+                        children: [
+                          Expanded(flex: 11, child: vitrine),
+                          const SizedBox(width: Espaco.xg),
+                          Expanded(flex: 9, child: cartao),
+                        ],
+                      )
+                    : cartao,
+              ),
             ),
           ),
         ),

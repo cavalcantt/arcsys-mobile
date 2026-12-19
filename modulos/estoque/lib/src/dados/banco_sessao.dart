@@ -1,7 +1,46 @@
 // Os mapas do banco chegam como dynamic: a conversão é feita campo a campo aqui.
 // ignore_for_file: argument_type_not_assignable
 import 'package:nucleo/nucleo.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+const _chaveManterConectado = 'arcsys.manter_conectado';
+const _chaveUltimoUsuario = 'arcsys.ultimo_usuario';
+
+Future<bool> lerManterConectado() async {
+  try {
+    return (await SharedPreferences.getInstance()).getBool(_chaveManterConectado) ?? true;
+  } catch (_) {
+    return true;
+  }
+}
+
+Future<String> lerUltimoUsuario() async {
+  try {
+    return (await SharedPreferences.getInstance()).getString(_chaveUltimoUsuario) ?? '';
+  } catch (_) {
+    return '';
+  }
+}
+
+Future<void> salvarPreferenciaLogin({required bool manter, required String login}) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_chaveManterConectado, manter);
+    final limpo = login.trim();
+    if (manter && limpo.isNotEmpty) {
+      await prefs.setString(_chaveUltimoUsuario, limpo);
+    } else if (!manter) {
+      await prefs.remove(_chaveUltimoUsuario);
+    }
+  } catch (_) {}
+}
+
+Future<void> limparSessaoTemporariaSePreciso(SupabaseClient sb) async {
+  if (!await lerManterConectado() && sb.auth.currentSession != null) {
+    await sb.auth.signOut();
+  }
+}
 
 /// Dados da sessão carregados no login (contrato, permissões e exceções reais do banco).
 typedef SessaoBanco = ({
