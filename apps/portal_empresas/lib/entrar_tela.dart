@@ -1,5 +1,9 @@
+import 'dart:async';
+
+import 'package:compras/compras.dart';
 import 'package:equipe/equipe.dart';
 import 'package:estoque/estoque.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nucleo/nucleo.dart';
@@ -11,12 +15,23 @@ Usuario usuarioDoProfissional(WidgetRef ref, Profissional p) {
   return RegrasAcesso.usuarioDe(p, telas, ref.read(regrasCargoProvider));
 }
 
-/// Usuário da sessão a partir do funcionário do banco: as telas do cargo vêm
-/// do cadastro de um profissional com o mesmo cargo (ou do primeiro).
-Usuario usuarioDoBanco(WidgetRef ref, ({String nome, Cargo cargo}) f) {
+/// Usuário da sessão a partir do funcionário do banco: aplica contrato,
+/// permissões, regras por tela e exceções individuais vindas do Supabase.
+Usuario usuarioDoBanco(WidgetRef ref, SessaoBanco f) {
+  final org = ref.read(organizacaoProvider);
+  ref.read(empresaEditadaProvider.notifier).salvar(org.copyWith(modulosContratados: f.contratados));
+  ref.read(permissoesSistemaProvider.notifier).substituir(f.permissoes);
+  ref.read(regrasCargoProvider.notifier).substituir(f.regrasTelas);
+  if (f.contratados.contains(ModuloId.compras)) unawaited(ref.read(bancoComprasProvider).iniciar(f.grupo));
   final todos = ref.read(profissionaisProvider);
   final base = usuarioDoProfissional(ref, todos.where((p) => p.cargo == f.cargo).firstOrNull ?? todos.first);
-  return Usuario(nome: f.nome, cargo: f.cargo, modulos: base.modulos, telasExtras: base.telasExtras, telasOcultas: base.telasOcultas);
+  return Usuario(
+    nome: f.nome,
+    cargo: f.cargo,
+    modulos: f.contratados.intersection(base.modulos.isEmpty ? f.contratados : {...base.modulos, ...f.contratados}),
+    telasExtras: f.telasExtras,
+    telasOcultas: f.telasOcultas,
+  );
 }
 
 /// Login com e-mail e senha (banco da plataforma). Com login salvo, entra direto.
@@ -143,48 +158,48 @@ class EntrarTela extends ConsumerWidget {
           Text('Gestão de estoque, compras, pessoas e financeiro', style: t.bodyMedium?.copyWith(color: Cores.textoSuave)),
           const SizedBox(height: Espaco.gg),
           const _EntrarComSenha(),
-          const SizedBox(height: Espaco.gg),
-          Text('AMBIENTE DE DEMONSTRAÇÃO', style: t.bodySmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 1)),
-          const SizedBox(height: Espaco.p),
-          // o app tem dois acessos: quem acompanha e quem opera o galpão.
-          // O cadastro de pessoas continua completo no computador.
-          for (final p in acessosDoApp(ref.watch(profissionaisProvider)))
-            Padding(
-              padding: const EdgeInsets.only(bottom: Espaco.m),
-              child: Superficie(
-                padding: const EdgeInsets.all(Espaco.m + 2),
-                raio: Raio.m,
-                onTap: () => ref.read(usuarioProvider.notifier).entrar(usuarioDoProfissional(ref, p)),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(colors: [Color.lerp(cor, Colors.white, .28)!, cor]),
-                        borderRadius: BorderRadius.circular(Raio.m),
+          if (kDebugMode || Uri.base.queryParameters.containsKey('demo')) ...[
+            const SizedBox(height: Espaco.gg),
+            Text('AMBIENTE DE DEMONSTRAÇÃO', style: t.bodySmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 1)),
+            const SizedBox(height: Espaco.p),
+            for (final p in acessosDoApp(ref.watch(profissionaisProvider)))
+              Padding(
+                padding: const EdgeInsets.only(bottom: Espaco.m),
+                child: Superficie(
+                  padding: const EdgeInsets.all(Espaco.m + 2),
+                  raio: Raio.m,
+                  onTap: () => ref.read(usuarioProvider.notifier).entrar(usuarioDoProfissional(ref, p)),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(colors: [Color.lerp(cor, Colors.white, .28)!, cor]),
+                          borderRadius: BorderRadius.circular(Raio.m),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          Usuario(nome: p.nome, cargo: p.cargo, modulos: const {}).iniciais,
+                          style: const TextStyle(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w800),
+                        ),
                       ),
-                      alignment: Alignment.center,
-                      child: Text(
-                        Usuario(nome: p.nome, cargo: p.cargo, modulos: const {}).iniciais,
-                        style: const TextStyle(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w800),
+                      const SizedBox(width: Espaco.m),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(p.nome, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+                            Text('${p.cargo.rotulo} · ${perfilDoCargo(p.cargo) == PerfilCelular.operacao ? 'operação' : 'administração'}', style: t.bodySmall),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: Espaco.m),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(p.nome, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
-                          Text('${p.cargo.rotulo} · ${perfilDoCargo(p.cargo) == PerfilCelular.operacao ? 'operação' : 'administração'}', style: t.bodySmall),
-                        ],
-                      ),
-                    ),
-                    const Icon(Icons.arrow_forward_rounded, size: 18),
-                  ],
+                      const Icon(Icons.arrow_forward_rounded, size: 18),
+                    ],
+                  ),
                 ),
               ),
-            ),
+          ],
         ],
       ),
     );

@@ -1,3 +1,4 @@
+import 'package:compras/compras.dart';
 import 'package:estoque/estoque.dart';
 import 'package:equipe/equipe.dart';
 import 'package:flutter/material.dart';
@@ -286,6 +287,7 @@ class _MenuState extends ConsumerState<_Menu> {
                       IconButton(
                         tooltip: 'Sair',
                         onPressed: () {
+                          if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).desligar();
                           if (ref.read(bancoAtivoProvider)) ref.read(bancoEstoqueProvider).sair();
                           ref.read(usuarioProvider.notifier).sair();
                         },

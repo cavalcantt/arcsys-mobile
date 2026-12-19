@@ -63,6 +63,8 @@ class RegrasCargoNotifier extends Notifier<RegrasCargo> {
     for (final e in state.entries)
       if (e.key != caminho) e.key: e.value,
   };
+
+  void substituir(RegrasCargo r) => state = r;
 }
 
 /// As telas de cada módulo contratado. O app preenche (ele conhece o catálogo).

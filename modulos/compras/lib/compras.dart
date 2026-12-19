@@ -14,6 +14,7 @@ import 'src/telas/painel_compras_tela.dart';
 import 'src/telas/pedidos_tela.dart';
 import 'src/telas/requisicoes_tela.dart';
 
+export 'src/dados/banco_compras.dart' show bancoComprasProvider, bancoComprasAtivoProvider;
 export 'src/dados/providers.dart' show pedidosProvider, requisicoesProvider, cotacoesProvider;
 export 'src/dominio/compras.dart';
 

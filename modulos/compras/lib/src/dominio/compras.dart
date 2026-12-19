@@ -9,6 +9,9 @@ typedef LoteRecebido = ({String lote, DateTime validade});
 
 enum SituacaoRequisicao {
   aberta('Aberta'),
+  aguardandoAnalise('Aguardando análise'),
+  aceita('Aceita'),
+  devolvida('Devolvida'),
   emCotacao('Em cotação'),
   atendida('Virou pedido'),
   recusada('Recusada');
@@ -43,6 +46,9 @@ class Requisicao {
     this.situacao = SituacaoRequisicao.aberta,
     this.justificativa,
     this.empresa,
+    this.motivoDaDevolucao,
+    this.local,
+    this.aceitaAutomaticamente = false,
     OrigemRequisicao? origem,
     // parâmetro público (origem:) guardado em campo privado
     // ignore: prefer_initializing_formals
@@ -62,11 +68,16 @@ class Requisicao {
 
   /// Empresa (CNPJ) do grupo para quem é a compra (código do cadastro).
   final String? empresa;
+  final String? motivoDaDevolucao;
+  final String? local;
+  final bool aceitaAutomaticamente;
   final OrigemRequisicao? _origem;
 
   OrigemRequisicao get origem => _origem ?? (automatica ? OrigemRequisicao.estoqueMinimo : OrigemRequisicao.setor);
+  bool get pendenteAnalise => situacao == SituacaoRequisicao.aguardandoAnalise || situacao == SituacaoRequisicao.aberta;
+  bool get prontaParaCotar => situacao == SituacaoRequisicao.aceita || situacao == SituacaoRequisicao.aberta;
 
-  Requisicao comSituacao(SituacaoRequisicao s) => Requisicao(
+  Requisicao comSituacao(SituacaoRequisicao s, {String? motivoDaDevolucao}) => Requisicao(
     codigo: codigo,
     setor: setor,
     solicitante: solicitante,
@@ -77,6 +88,9 @@ class Requisicao {
     situacao: s,
     justificativa: justificativa,
     empresa: empresa,
+    motivoDaDevolucao: motivoDaDevolucao ?? this.motivoDaDevolucao,
+    local: local,
+    aceitaAutomaticamente: aceitaAutomaticamente,
     origem: _origem,
   );
 }
@@ -84,23 +98,27 @@ class Requisicao {
 /// Proposta de um fornecedor numa cotação: preço por item e prazo.
 @immutable
 class Proposta {
-  const Proposta({required this.fornecedor, required this.precos, required this.prazoDias, this.frete = 0, this.enviadaEm, this.respondidaEm});
+  const Proposta({required this.fornecedor, required this.precos, required this.prazoDias, this.frete = 0, this.enviadaEm, this.respondidaEm, this.codigoDeAcesso});
   final String fornecedor;
 
   /// Quando o pedido de cotação foi mandado (WhatsApp ou e-mail).
   final DateTime? enviadaEm;
   final DateTime? respondidaEm;
 
+  /// Código curto do link público para o fornecedor responder sem login.
+  final String? codigoDeAcesso;
+
   /// O fornecedor já mandou preço de algum item.
   bool get respondida => precos.isNotEmpty;
 
-  Proposta copyWith({Map<String, double>? precos, int? prazoDias, double? frete, DateTime? enviadaEm, DateTime? respondidaEm}) => Proposta(
+  Proposta copyWith({Map<String, double>? precos, int? prazoDias, double? frete, DateTime? enviadaEm, DateTime? respondidaEm, String? codigoDeAcesso}) => Proposta(
     fornecedor: fornecedor,
     precos: precos ?? this.precos,
     prazoDias: prazoDias ?? this.prazoDias,
     frete: frete ?? this.frete,
     enviadaEm: enviadaEm ?? this.enviadaEm,
     respondidaEm: respondidaEm ?? this.respondidaEm,
+    codigoDeAcesso: codigoDeAcesso ?? this.codigoDeAcesso,
   );
 
   /// Preço unitário por código do item (sem o item = não cotou).
@@ -203,6 +221,9 @@ class PedidoCompra {
     this.notaFiscal,
     this.recebidoEm,
     this.aprovadoPor,
+    this.aguardandoDiretoria = false,
+    this.cancelado = false,
+    this.motivoCancelamento,
   });
 
   final String codigo;
@@ -215,10 +236,13 @@ class PedidoCompra {
   final String? notaFiscal;
   final DateTime? recebidoEm;
   final String? aprovadoPor;
+  final bool aguardandoDiretoria;
+  final bool cancelado;
+  final String? motivoCancelamento;
 
   double get total => linhas.fold(0, (s, l) => s + l.quantidade * l.preco);
 
-  bool atrasado(DateTime hoje) => etapa != EtapaPedido.recebido && previsao.isBefore(DateTime(hoje.year, hoje.month, hoje.day));
+  bool atrasado(DateTime hoje) => !cancelado && etapa != EtapaPedido.recebido && previsao.isBefore(DateTime(hoje.year, hoje.month, hoje.day));
 
   int diasAtraso(DateTime hoje) => atrasado(hoje) ? DateTime(hoje.year, hoje.month, hoje.day).difference(previsao).inDays : 0;
 
@@ -235,17 +259,20 @@ class PedidoCompra {
       notaFiscal: notaFiscal ?? this.notaFiscal,
       recebidoEm: prox == EtapaPedido.recebido ? (quando ?? DateTime.now()) : recebidoEm,
       aprovadoPor: prox == EtapaPedido.aprovado ? quem : aprovadoPor,
+      aguardandoDiretoria: prox == EtapaPedido.emitido ? aguardandoDiretoria : false,
+      cancelado: cancelado,
+      motivoCancelamento: motivoCancelamento,
     );
   }
 }
 
-/// Regras de compra da empresa (podem mudar no cadastro da empresa).
+/// Regras de compra da empresa (com login, vêm de compras.parametros).
 abstract final class RegrasCompra {
   /// Acima disso, o pedido precisa da aprovação da diretoria.
-  static const alcadaDiretoria = 5000.0;
+  static double alcadaDiretoria = 5000.0;
 
   /// Acima disso, a compra precisa de 3 cotações.
-  static const exigeTresCotacoes = 1500.0;
+  static double exigeTresCotacoes = 1500.0;
 
   static bool precisaDiretoria(PedidoCompra p) => p.total > alcadaDiretoria;
 }

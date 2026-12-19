@@ -6,6 +6,7 @@ import 'package:nucleo_ui/nucleo_ui.dart';
 
 import '../dados/providers.dart';
 import '../dominio/compras.dart';
+import '../widgets/solicitacoes_celular.dart';
 
 /// Solicitações de compra: o que os setores pedem e o que o estoque sugere
 /// comprar. (A "requisição" entre almoxarifados é do Estoque, não daqui.)
@@ -34,6 +35,9 @@ class _RequisicoesTelaState extends ConsumerState<RequisicoesTela> {
 
   @override
   Widget build(BuildContext context) {
+    if (MediaQuery.sizeOf(context).width < Quebra.celular) {
+      return SolicitacoesCelular(aoCriarNova: () => _nova(context));
+    }
     final cad = ref.watch(cadastrosProvider);
     final todas = ref.watch(requisicoesProvider);
     final necessidades = ref.watch(necessidadesCompraProvider);
@@ -41,9 +45,9 @@ class _RequisicoesTelaState extends ConsumerState<RequisicoesTela> {
     final lista = [
       for (final r in todas)
         if (switch (_rapido) {
-          1 => r.situacao == SituacaoRequisicao.aberta,
+          1 => r.pendenteAnalise || r.situacao == SituacaoRequisicao.aceita,
           2 => r.situacao == SituacaoRequisicao.emCotacao,
-          3 => r.situacao == SituacaoRequisicao.atendida || r.situacao == SituacaoRequisicao.recusada,
+          3 => r.situacao == SituacaoRequisicao.atendida || r.situacao == SituacaoRequisicao.recusada || r.situacao == SituacaoRequisicao.devolvida,
           _ => true,
         })
           r,
@@ -105,16 +109,21 @@ class _RequisicoesTelaState extends ConsumerState<RequisicoesTela> {
               alerta: r.urgente && r.situacao == SituacaoRequisicao.aberta ? (texto: 'Urgente', cor: Cores.perigo) : null,
               explicacaoAlerta: r.justificativa,
               etiquetas: [
-                Etiqueta(r.situacao.rotulo, cor: r.situacao == SituacaoRequisicao.aberta ? Cores.info : Cores.textoSuave),
+                Etiqueta(r.situacao.rotulo, cor: r.pendenteAnalise ? Cores.info : r.situacao == SituacaoRequisicao.devolvida ? Cores.alerta : Cores.textoSuave),
                 Etiqueta(r.origem.rotulo, cor: Cores.textoSuave),
                 Etiqueta('${r.solicitante} · ${Formato.dataHora(r.data)}', cor: Cores.textoSuave),
+                if (r.motivoDaDevolucao != null && r.motivoDaDevolucao!.isNotEmpty) Etiqueta('Devolutiva: ${r.motivoDaDevolucao}', cor: Cores.alerta),
               ],
-              direita: r.situacao != SituacaoRequisicao.aberta
+              direita: !r.pendenteAnalise && r.situacao != SituacaoRequisicao.aceita
                   ? null
                   : Wrap(
                       spacing: Espaco.p,
+                      runSpacing: Espaco.xs,
                       children: [
-                        TextButton(onPressed: () => ref.read(requisicoesProvider.notifier).recusar(r.codigo), child: const Text('Recusar')),
+                        if (r.pendenteAnalise) ...[
+                          TextButton(onPressed: () => _devolver(context, r.codigo), child: const Text('Devolver')),
+                          OutlinedButton(onPressed: () => ref.read(requisicoesProvider.notifier).aceitar(r.codigo), child: const Text('Aceitar')),
+                        ],
                         FilledButton(
                           onPressed: () {
                             final c = ref.read(requisicoesProvider.notifier).cotar(r.codigo);
@@ -129,6 +138,24 @@ class _RequisicoesTelaState extends ConsumerState<RequisicoesTela> {
           ),
         ),
       ],
+    );
+  }
+
+  void _devolver(BuildContext context, String codigo) {
+    final motivo = TextEditingController();
+    abrirFormularioSimples(
+      context,
+      titulo: 'Devolver $codigo',
+      subtitulo: 'Explique o motivo para quem solicitou.',
+      textoSalvar: 'Enviar devolutiva',
+      sucesso: 'Devolutiva enviada.',
+      campos: (_, _) => TextField(
+        controller: motivo,
+        minLines: 3,
+        maxLines: 5,
+        decoration: const InputDecoration(labelText: 'Motivo da devolutiva'),
+      ),
+      salvar: () => tentar(() => ref.read(requisicoesProvider.notifier).devolver(codigo, motivo.text)),
     );
   }
 

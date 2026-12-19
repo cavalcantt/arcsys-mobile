@@ -6,6 +6,7 @@ import 'package:nucleo_ui/nucleo_ui.dart';
 import '../dados/providers.dart';
 import '../dominio/compras.dart';
 import 'cotacao_acoes.dart';
+import 'enviar_para_todos.dart';
 
 /// Detalhe da cotação: quem respondeu, por quanto, e o mapa que marca o
 /// menor preço de cada item. É aqui que se manda o WhatsApp, se lança a
@@ -58,14 +59,25 @@ class _Detalhe extends ConsumerWidget {
           subtitulo: '${c.respondidas} de ${c.propostas.length} responderam',
           acao: c.fechada
               ? const Etiqueta('Fechada', cor: Cores.sucesso)
-              : FilledButton.tonal(
-                  onPressed: c.respondidas == 0
-                      ? null
-                      : () {
-                          ref.read(cotacoesProvider.notifier).fechar(c.codigo);
-                          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cotação fechada e pedidos gerados para os vencedores.')));
-                        },
-                  child: const Text('Fechar e gerar pedidos'),
+              : Wrap(
+                  spacing: Espaco.p,
+                  runSpacing: Espaco.xs,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () => abrirEnviarParaTodos(context, ref, c.codigo),
+                      icon: const Icon(Icons.send_rounded, size: 17),
+                      label: const Text('Enviar para todos'),
+                    ),
+                    FilledButton.tonal(
+                      onPressed: c.respondidas == 0
+                          ? null
+                          : () {
+                              ref.read(cotacoesProvider.notifier).fechar(c.codigo);
+                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cotação fechada e pedidos gerados para os vencedores.')));
+                            },
+                      child: const Text('Fechar e gerar pedidos'),
+                    ),
+                  ],
                 ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

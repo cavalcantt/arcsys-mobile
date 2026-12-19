@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nucleo/nucleo.dart';
 
 import '../dominio/compras.dart';
+import 'banco_compras.dart';
 import 'demo_compras.dart';
 
 final requisicoesProvider = NotifierProvider<RequisicoesNotifier, List<Requisicao>>(RequisicoesNotifier.new);
@@ -28,9 +29,11 @@ class RequisicoesNotifier extends Notifier<List<Requisicao>> {
     return [...doGalpao.reversed, ...requisicoesDemo(ref.read(hojeProvider))];
   }
 
+  void substituir(List<Requisicao> lista) => state = lista;
+
   String _proximo() => 'RQ-${(318 + state.length).toString().padLeft(4, '0')}';
 
-  Requisicao criar({required String setor, required List<ItemPedido> itens, bool urgente = false, String? justificativa, String? empresa}) {
+  Requisicao criar({required String setor, required List<ItemPedido> itens, bool urgente = false, String? justificativa, String? empresa, String? local}) {
     final r = Requisicao(
       codigo: _proximo(),
       setor: setor,
@@ -40,9 +43,11 @@ class RequisicoesNotifier extends Notifier<List<Requisicao>> {
       urgente: urgente,
       justificativa: justificativa,
       empresa: empresa,
+      local: local,
       origem: OrigemRequisicao.setor,
     );
     state = [r, ...state];
+    if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).criarSolicitacao(r);
     return r;
   }
 
@@ -62,10 +67,26 @@ class RequisicoesNotifier extends Notifier<List<Requisicao>> {
     if (itens.isEmpty) return null;
     final r = Requisicao(codigo: _proximo(), setor: 'ADM', solicitante: 'Sistema (estoque abaixo do mínimo)', data: DateTime.now(), itens: itens, automatica: true);
     state = [r, ...state];
+    if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).criarSolicitacao(r);
     return r;
   }
 
-  void recusar(String codigo) => state = [for (final r in state) r.codigo == codigo ? r.comSituacao(SituacaoRequisicao.recusada) : r];
+  void aceitar(String codigo) {
+    state = [for (final r in state) r.codigo == codigo ? r.comSituacao(SituacaoRequisicao.aceita) : r];
+    if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).aceitarSolicitacao(codigo);
+  }
+
+  void devolver(String codigo, String motivo) {
+    final limpo = motivo.trim();
+    if (limpo.length < 5) throw ArgumentError('Escreva o motivo da devolutiva (pelo menos 5 caracteres).');
+    state = [for (final r in state) r.codigo == codigo ? r.comSituacao(SituacaoRequisicao.devolvida, motivoDaDevolucao: limpo) : r];
+    if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).devolverSolicitacao(codigo, limpo);
+  }
+
+  void recusar(String codigo, {String? motivo}) {
+    state = [for (final r in state) r.codigo == codigo ? r.comSituacao(SituacaoRequisicao.recusada, motivoDaDevolucao: motivo) : r];
+    if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).recusarSolicitacao(codigo, motivo?.trim().isNotEmpty == true ? motivo!.trim() : 'Recusada pelo comprador');
+  }
 
   /// Manda a requisição para cotação: o sistema pede preço aos fornecedores
   /// habituais de cada item. As respostas chegam pelo WhatsApp e são lançadas
@@ -86,6 +107,8 @@ class CotacoesNotifier extends Notifier<List<Cotacao>> {
   @override
   List<Cotacao> build() => cotacoesDemo(ref.read(hojeProvider));
 
+  void substituir(List<Cotacao> lista) => state = lista;
+
   Cotacao abrir(List<ItemPedido> itens, {List<String> requisicoes = const []}) {
     final cad = ref.read(cadastrosProvider);
     final fornecedores = <String>{
@@ -105,6 +128,7 @@ class CotacoesNotifier extends Notifier<List<Cotacao>> {
     ];
     final c = Cotacao(codigo: 'COT-${(31 + state.length).toString().padLeft(3, '0')}', data: DateTime.now(), itens: itens, propostas: propostas, requisicoes: requisicoes);
     state = [c, ...state];
+    if (ref.read(bancoComprasAtivoProvider) && c.propostas.isNotEmpty) ref.read(bancoComprasProvider).criarCotacao(c);
     return c;
   }
 
@@ -123,21 +147,27 @@ class CotacoesNotifier extends Notifier<List<Cotacao>> {
       propostas: [for (final f in fornecedores) Proposta(fornecedor: f, precos: const {}, prazoDias: cad.fornecedor(f)?.prazoEntregaDias ?? 5)],
     );
     state = [c, ...state];
+    if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).criarCotacao(c);
     return c;
   }
 
   void _trocar(String codigo, Cotacao Function(Cotacao) f) => state = [for (final c in state) c.codigo == codigo ? f(c) : c];
 
-  void marcarEnviada(String codigo, String fornecedor) => _trocar(codigo, (c) => c.comProposta(c.propostas.firstWhere((p) => p.fornecedor == fornecedor).copyWith(enviadaEm: DateTime.now())));
+  void marcarEnviada(String codigo, String fornecedor, {String meio = 'whatsapp'}) {
+    _trocar(codigo, (c) => c.comProposta(c.propostas.firstWhere((p) => p.fornecedor == fornecedor).copyWith(enviadaEm: DateTime.now())));
+    if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).marcarEnviada(codigo, fornecedor, meio: meio);
+  }
 
   void registrarResposta(String codigo, String fornecedor, {required Map<String, double> precos, required int prazoDias, double frete = 0}) {
     if (precos.values.any((v) => v <= 0)) throw ArgumentError('Preço precisa ser maior que zero');
     _trocar(codigo, (c) => c.comProposta(c.propostas.firstWhere((p) => p.fornecedor == fornecedor).copyWith(precos: precos, prazoDias: prazoDias, frete: frete, respondidaEm: DateTime.now())));
+    if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).registrarProposta(codigo, fornecedor, precos: precos, prazoDias: prazoDias, frete: frete);
   }
 
   /// Fecha a cotação e gera um pedido para cada fornecedor vencedor.
-  List<PedidoCompra> fechar(String codigo) {
+  List<PedidoCompra> fechar(String codigo, {String? justificativa}) {
     final c = state.firstWhere((x) => x.codigo == codigo);
+    final noBanco = ref.read(bancoComprasAtivoProvider);
     final venc = c.vencedores();
     final porFornecedor = <String, List<LinhaPedido>>{};
     for (final i in c.itens) {
@@ -148,10 +178,11 @@ class CotacoesNotifier extends Notifier<List<Cotacao>> {
     }
     final pedidos = [
       for (final e in porFornecedor.entries)
-        ref.read(pedidosProvider.notifier).emitir(fornecedor: e.key, linhas: e.value, cotacao: c.codigo, prazoDias: c.propostas.firstWhere((p) => p.fornecedor == e.key).prazoDias),
+        ref.read(pedidosProvider.notifier).emitir(fornecedor: e.key, linhas: e.value, cotacao: c.codigo, prazoDias: c.propostas.firstWhere((p) => p.fornecedor == e.key).prazoDias, enviarAoBanco: !noBanco),
     ];
     state = [for (final x in state) x.codigo == codigo ? x.fechar() : x];
     ref.read(requisicoesProvider.notifier).marcarAtendidas(c.requisicoes);
+    if (noBanco) ref.read(bancoComprasProvider).fecharCotacao(codigo, justificativa: justificativa);
     return pedidos;
   }
 }
@@ -162,7 +193,9 @@ class PedidosNotifier extends Notifier<List<PedidoCompra>> {
   @override
   List<PedidoCompra> build() => pedidosDemo(ref.read(hojeProvider));
 
-  PedidoCompra emitir({required String fornecedor, required List<LinhaPedido> linhas, String? cotacao, int prazoDias = 5}) {
+  void substituir(List<PedidoCompra> lista) => state = lista;
+
+  PedidoCompra emitir({required String fornecedor, required List<LinhaPedido> linhas, String? cotacao, int prazoDias = 5, bool enviarAoBanco = true}) {
     final agora = DateTime.now();
     final p = PedidoCompra(
       codigo: 'PC-${(420 + state.length).toString().padLeft(4, '0')}',
@@ -173,6 +206,7 @@ class PedidosNotifier extends Notifier<List<PedidoCompra>> {
       cotacao: cotacao,
     );
     state = [p, ...state];
+    if (enviarAoBanco && ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).emitirPedido(p, prazoDias: prazoDias);
     return p;
   }
 
@@ -186,11 +220,16 @@ class PedidosNotifier extends Notifier<List<PedidoCompra>> {
 
   void avancar(String codigo) {
     final p = state.firstWhere((x) => x.codigo == codigo);
-    if (p.etapa == EtapaPedido.emitido && !podeAprovar(p)) {
+    final antes = p.etapa;
+    if (antes == EtapaPedido.emitido && !podeAprovar(p)) {
       throw StateError('Pedido acima de R\$ ${RegrasCompra.alcadaDiretoria.toStringAsFixed(0)}: precisa da aprovação da diretoria');
     }
-    if (p.etapa == EtapaPedido.enviado) throw StateError('Use "Receber" para dar entrada da nota');
+    if (antes == EtapaPedido.enviado) throw StateError('Use "Receber" para dar entrada da nota');
     state = [for (final x in state) x.codigo == codigo ? x.avancar(quem: ref.read(usuarioProvider)?.nome) : x];
+    if (ref.read(bancoComprasAtivoProvider)) {
+      if (antes == EtapaPedido.emitido) ref.read(bancoComprasProvider).aprovarPedido(codigo);
+      if (antes == EtapaPedido.aprovado) ref.read(bancoComprasProvider).enviarPedido(codigo);
+    }
   }
 
   /// Recebe o pedido: confere a nota e avisa o Estoque (entrada) e o
@@ -210,6 +249,10 @@ class PedidosNotifier extends Notifier<List<PedidoCompra>> {
     }
     final agora = DateTime.now();
     state = [for (final x in state) x.codigo == codigo ? x.avancar(notaFiscal: notaFiscal, quando: agora) : x];
+    if (ref.read(bancoComprasAtivoProvider)) {
+      ref.read(bancoComprasProvider).receberPedido(codigo, notaFiscal: notaFiscal, local: local, lotes: lotes);
+      return;
+    }
     ref
         .read(notificacoesProvider.notifier)
         .avisar(

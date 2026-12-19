@@ -55,4 +55,17 @@ void main() {
     expect(f.temEmail, isTrue);
     expect(f.comContatos(email: 'novo@fornecedor.example').telefone, f.telefone, reason: 'mudar o e-mail não apaga o WhatsApp');
   });
+
+  test('mensagem da cotação inclui o link público quando informado', () {
+    final link = MensagemWhatsApp.linkPublicoCotacao('ABC12345');
+    expect(link, 'https://cardassi-orcamento.web.app/c/ABC12345');
+    final m = MensagemWhatsApp.cotacao(
+      empresa: 'Cardassi',
+      codigo: 'COT-031',
+      link: link,
+      itens: const [(descricao: 'Luva nitrílica', quantidade: 10, unidade: 'cx')],
+    );
+    expect(m, contains(link));
+    expect(m, contains('preencha os seus valores neste link'));
+  });
 }

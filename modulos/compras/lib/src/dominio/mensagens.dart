@@ -18,6 +18,9 @@ abstract final class MensagemWhatsApp {
 
   static String _q(double q) => q == q.roundToDouble() ? q.toStringAsFixed(0) : q.toStringAsFixed(1).replaceAll('.', ',');
 
+  /// Endereço público onde o fornecedor responde a cotação sem login.
+  static String linkPublicoCotacao(String codigoDeAcesso) => 'https://cardassi-orcamento.web.app/c/$codigoDeAcesso';
+
   /// Pedido de cotação: a lista dos itens e o que precisamos saber.
   static String cotacao({
     required String empresa,
@@ -26,6 +29,7 @@ abstract final class MensagemWhatsApp {
     String? contato,
     DateTime? responderAte,
     String? observacao,
+    String? link,
   }) {
     final b = StringBuffer()
       ..writeln('Olá${contato == null || contato.isEmpty ? '' : ', $contato'}! Aqui é da $empresa.')
@@ -34,9 +38,15 @@ abstract final class MensagemWhatsApp {
     for (final (n, i) in itens.indexed) {
       b.writeln('${n + 1}. ${_q(i.quantidade)} ${i.unidade} · ${i.descricao}');
     }
-    b
-      ..writeln()
-      ..writeln('Por favor, informe o preço de cada item, o prazo de entrega e o frete.');
+    b.writeln();
+    if (link != null && link.isNotEmpty) {
+      b
+        ..writeln('Se possível, preencha os seus valores neste link e nos dê o retorno:')
+        ..writeln(link)
+        ..writeln('(ou responda aqui com o preço de cada item, o prazo de entrega e o frete)');
+    } else {
+      b.writeln('Por favor, informe o preço de cada item, o prazo de entrega e o frete.');
+    }
     if (responderAte != null) b.writeln('Se puder, responda até ${_data(responderAte)}.');
     if (observacao != null && observacao.trim().isNotEmpty) b.writeln(observacao.trim());
     b.write('Obrigado!');

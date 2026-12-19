@@ -1,3 +1,4 @@
+import 'package:compras/compras.dart';
 import 'package:estoque/estoque.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,7 +24,7 @@ const telasNoCelular = {
   '/estoque/relatorios',
   '/estoque/requisicoes',
   '/estoque/balcao', //
-  '/compras/painel', '/compras', '/compras/pedidos', //
+  '/compras/painel', '/compras', '/compras/requisicoes', '/compras/pedidos', //
   '/patrimonio', '/patrimonio/inventario', '/patrimonio/bens', //
   '/servicos', '/servicos/ordens', '/servicos/ordem', //
   '/frota', '/frota/veiculos', '/frota/checklist', //
@@ -78,16 +79,23 @@ class CascaCelular extends ConsumerWidget {
     };
     bool pode(String c) => telas[c] != null && (u?.podeVer(telas[c]!) ?? false);
 
-    // quem opera o galpão tem a barra do dia a dia; quem acompanha tem o mapa
-    // e os serviços
+    final perms = ref.watch(permissoesSistemaProvider);
+    final ehGestor = podeFazer(u, PermissaoSistema.verBI, perms);
     final operacao = perfilDoCargo(u?.cargo) == PerfilCelular.operacao;
-    // os módulos que esta pessoa abre e que têm tela no celular
     final meus = [
       for (final m in catalogoModulos.values)
         if (org.contratou(m.id) && (u?.podeAbrir(m.id) ?? false) && inicioNoCelular.containsKey(m.id) && pode(inicioNoCelular[m.id]!)) m.id,
     ];
     final atualMod = moduloDoCaminho(caminho) ?? (meus.isEmpty ? ModuloId.almoxarifado : meus.first);
-    final destinos = atualMod != ModuloId.almoxarifado && _barras.containsKey(atualMod)
+    final destinos = atualMod == ModuloId.compras
+        ? <_Destino>[
+            if (ehGestor && pode('/compras/painel')) const _Destino('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/compras/painel'),
+            if (!ehGestor && pode('/compras/requisicoes')) const _Destino('Solicit.', Icons.playlist_add_outlined, Icons.playlist_add_rounded, caminho: '/compras/requisicoes'),
+            if (pode('/compras')) const _Destino('Cotações', Icons.request_quote_outlined, Icons.request_quote_rounded, caminho: '/compras'),
+            if (pode('/compras/pedidos')) const _Destino('Pedidos', Icons.local_shipping_outlined, Icons.local_shipping_rounded, caminho: '/compras/pedidos'),
+            const _Destino('Mais', Icons.grid_view_outlined, Icons.grid_view_rounded),
+          ]
+        : atualMod != ModuloId.almoxarifado && _barras.containsKey(atualMod)
         ? <_Destino>[
             for (final d in _barras[atualMod]!)
               if (pode(d.caminho!)) d,
@@ -236,10 +244,14 @@ class CascaCelular extends ConsumerWidget {
     // aqui sobra só a validade
     const noMaisDaOperacao = ['/estoque/validade'];
     const noMaisDaGestao = ['/estoque/atendimentos', '/estoque/itens', '/estoque/movimentacoes'];
+    const noMaisCompras = ['/compras/requisicoes', '/compras/painel'];
     final lista = [
       if (atualMod == ModuloId.almoxarifado)
         for (final c in operacao ? noMaisDaOperacao : noMaisDaGestao)
           if (pode(c)) telas[c]!,
+      if (atualMod == ModuloId.compras)
+        for (final c in noMaisCompras)
+          if (pode(c) && c != caminho) telas[c]!,
       // os outros módulos da pessoa entram como atalho para o início deles
       for (final m in meus)
         if (m != atualMod) TelaModulo(caminho: inicioNoCelular[m]!, titulo: m.nomePara(TipoOrganizacao.empresa), descricao: m.descricao, icone: m.icone, construir: (_) => const SizedBox.shrink()),
@@ -276,6 +288,7 @@ class CascaCelular extends ConsumerWidget {
                     TextButton(
                       onPressed: () {
                         Navigator.pop(ctx);
+                        if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).desligar();
                         if (ref.read(bancoAtivoProvider)) ref.read(bancoEstoqueProvider).sair();
                         ref.read(usuarioProvider.notifier).sair();
                       },

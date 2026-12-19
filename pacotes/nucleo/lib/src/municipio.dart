@@ -54,10 +54,11 @@ class Organizacao {
     Uint8List? logo,
     bool tirarLogo = false,
     Color? corPrincipal,
+    Set<ModuloId>? modulosContratados,
   }) => Organizacao(
     nome: nome ?? this.nome,
     uf: uf ?? this.uf,
-    modulosContratados: modulosContratados,
+    modulosContratados: modulosContratados ?? this.modulosContratados,
     corPrincipal: corPrincipal ?? this.corPrincipal,
     brasao: tirarLogo ? null : brasao,
     tipo: tipo,

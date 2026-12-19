@@ -163,6 +163,7 @@ Future<void> abrirWhatsApp(BuildContext context, WidgetRef ref, {required Cotaca
             contato: f.contato,
             responderAte: cotacao.prazoResposta,
             observacao: cotacao.observacao,
+            link: proposta.codigoDeAcesso == null ? null : MensagemWhatsApp.linkPublicoCotacao(proposta.codigoDeAcesso!),
             itens: [for (final i in cotacao.itens) (descricao: cad.item(i.item)?.descricao ?? i.item, quantidade: i.quantidade, unidade: cad.item(i.item)?.unidade ?? 'un')],
           ),
   );

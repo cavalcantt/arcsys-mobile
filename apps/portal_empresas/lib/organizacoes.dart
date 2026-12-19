@@ -13,7 +13,7 @@ const _empresas = {
     corPrincipal: Color(0xFF002B6D),
     brasao: 'assets/marca/cardassi.png',
     // 18/12/2026: os mesmos módulos contratados no banco (nucleo.grupos_empresa_modulos)
-    modulosContratados: {ModuloId.almoxarifado, ModuloId.compras, ModuloId.identificacao, ModuloId.patrimonio, ModuloId.servicos, ModuloId.frota, ModuloId.equipe},
+    modulosContratados: {ModuloId.almoxarifado, ModuloId.compras, ModuloId.identificacao, ModuloId.equipe},
   ),
   'demonstracao': Organizacao(
     nome: 'Empresa Demonstração',

@@ -7,6 +7,7 @@ import 'package:nucleo_ui/nucleo_ui.dart';
 
 import '../dados/providers.dart';
 import '../dominio/compras.dart';
+import 'cotacao_acoes.dart';
 import 'cotacao_auto.dart';
 import 'cotacao_detalhe.dart';
 import 'receber_pedido.dart';
@@ -26,9 +27,14 @@ class PainelComprasCelular extends ConsumerWidget {
     final cad = ref.watch(cadastrosProvider);
     final hoje = ref.watch(hojeProvider);
     final u = ref.watch(usuarioProvider);
+    final perms = ref.watch(permissoesSistemaProvider);
+    final ehGestor = podeFazer(u, PermissaoSistema.verBI, perms);
+    final veValores = podeFazer(u, PermissaoSistema.verValores, perms);
     final cotacoes = ref.watch(cotacoesProvider);
-    final pedidos = ref.watch(pedidosProvider);
+    final requisicoes = ref.watch(requisicoesProvider);
+    final pedidos = ref.watch(pedidosProvider).where((p) => !p.cancelado).toList();
     final pedindo = ref.watch(necessidadesCompraProvider);
+    final pendentesSol = requisicoes.where((r) => r.pendenteAnalise).length;
     final abertas = cotacoes.where((c) => !c.fechada).toList();
     final emJogo = abertas.fold(0.0, (s, c) => s + c.totalVencedor());
     final economia = cotacoes.fold(0.0, (s, c) => s + c.economia());
@@ -38,6 +44,14 @@ class PainelComprasCelular extends ConsumerWidget {
     final aCaminho = pedidos.where((p) => p.etapa == EtapaPedido.aprovado || p.etapa == EtapaPedido.enviado).toList();
     final mes = pedidos.where((p) => p.etapa == EtapaPedido.recebido && hoje.difference(p.recebidoEm ?? p.previsao).inDays <= 30).fold(0.0, (s, p) => s + p.total);
     final atencao = <Widget>[
+      if (pendentesSol > 0)
+        AlertaCelular(
+          etiqueta: '$pendentesSol solicitaç${pendentesSol == 1 ? 'ão' : 'ões'}',
+          cor: Cores.info,
+          titulo: 'Solicitações para analisar',
+          texto: 'Aceite, devolva com justificativa ou mande direto para cotação.',
+          aoTocar: () => context.go('/compras/requisicoes'),
+        ),
       for (final p in atrasados)
         AlertaCelular(
           etiqueta: 'Atrasado ${p.diasAtraso(hoje)} d',
@@ -48,9 +62,9 @@ class PainelComprasCelular extends ConsumerWidget {
         ),
       for (final p in emitidos)
         AlertaCelular(
-          etiqueta: RegrasCompra.precisaDiretoria(p) ? 'Diretoria aprova' : 'Aprovar',
+          etiqueta: p.aguardandoDiretoria || RegrasCompra.precisaDiretoria(p) ? 'Diretoria aprova' : 'Aprovar',
           cor: Cores.alerta,
-          titulo: '${p.codigo} · ${Formato.moeda(p.total, casas: 0)}',
+          titulo: veValores ? '${p.codigo} · ${Formato.moeda(p.total, casas: 0)}' : p.codigo,
           texto: '${_forn(cad, p.fornecedor)} · ${Formato.plural(p.linhas.length, 'item', 'itens')}',
           aoTocar: () => context.go('/compras/pedidos'),
         ),
@@ -66,25 +80,36 @@ class PainelComprasCelular extends ConsumerWidget {
     return ListaCelular(
       filhos: [
         SaudacaoCelular(agora: hoje, nome: u?.nome ?? ''),
-        DestaqueCelular(
-          rotulo: 'Em negociação',
-          valor: emJogo,
-          formatar: Formato.moedaCurta,
-          emblema: const Caixa3D(forma: FormaCaixa3D.esteira, tamanho: 64),
-          aoTocar: () => context.go('/compras'),
-          chips: [
-            ChipCelular(texto: '${Formato.moedaCurta(economia)} economizados', cor: Cores.sucesso),
-            if (esperando > 0) ChipCelular(texto: '$esperando esperando resposta', cor: Cores.info),
-          ],
-        ),
-        ParCelular(
-          a: MiniCelular(icone: Icons.approval_outlined, cor: emitidos.isEmpty ? Cores.sucesso : Cores.alerta, valor: '${emitidos.length}', rotulo: 'Para aprovar', aoTocar: () => context.go('/compras/pedidos')),
-          b: MiniCelular(icone: Icons.schedule_rounded, cor: atrasados.isEmpty ? Cores.sucesso : Cores.perigo, valor: '${atrasados.length}', rotulo: 'Entregas atrasadas', aoTocar: () => context.go('/compras/pedidos')),
-        ),
-        ParCelular(
-          a: MiniCelular(icone: Icons.local_shipping_outlined, cor: Theme.of(context).colorScheme.primary, valor: Formato.moedaCurta(aCaminho.fold(0.0, (s, p) => s + p.total)), rotulo: 'A caminho', aoTocar: () => context.go('/compras/pedidos')),
-          b: MiniCelular(icone: Icons.shopping_bag_outlined, cor: Cores.inclusao, valor: Formato.moedaCurta(mes), rotulo: 'Comprado em 30 dias'),
-        ),
+        if (ehGestor && veValores) ...[
+          DestaqueCelular(
+            rotulo: 'Em negociação',
+            valor: emJogo,
+            formatar: Formato.moedaCurta,
+            emblema: const Caixa3D(forma: FormaCaixa3D.esteira, tamanho: 64),
+            aoTocar: () => context.go('/compras'),
+            chips: [
+              ChipCelular(texto: '${Formato.moedaCurta(economia)} economizados', cor: Cores.sucesso),
+              if (esperando > 0) ChipCelular(texto: '$esperando esperando resposta', cor: Cores.info),
+            ],
+          ),
+          ParCelular(
+            a: MiniCelular(icone: Icons.approval_outlined, cor: emitidos.isEmpty ? Cores.sucesso : Cores.alerta, valor: '${emitidos.length}', rotulo: 'Para aprovar', aoTocar: () => context.go('/compras/pedidos')),
+            b: MiniCelular(icone: Icons.schedule_rounded, cor: atrasados.isEmpty ? Cores.sucesso : Cores.perigo, valor: '${atrasados.length}', rotulo: 'Entregas atrasadas', aoTocar: () => context.go('/compras/pedidos')),
+          ),
+          ParCelular(
+            a: MiniCelular(icone: Icons.local_shipping_outlined, cor: Theme.of(context).colorScheme.primary, valor: Formato.moedaCurta(aCaminho.fold(0.0, (s, p) => s + p.total)), rotulo: 'A caminho', aoTocar: () => context.go('/compras/pedidos')),
+            b: MiniCelular(icone: Icons.shopping_bag_outlined, cor: Cores.inclusao, valor: Formato.moedaCurta(mes), rotulo: 'Comprado em 30 dias'),
+          ),
+        ] else ...[
+          ParCelular(
+            a: MiniCelular(icone: Icons.playlist_add_outlined, cor: pendentesSol > 0 ? Cores.alerta : Cores.sucesso, valor: '$pendentesSol', rotulo: 'Solicitações pendentes', aoTocar: () => context.go('/compras/requisicoes')),
+            b: MiniCelular(icone: Icons.request_quote_outlined, cor: Cores.info, valor: '${abertas.length}', rotulo: 'Cotações abertas', aoTocar: () => context.go('/compras')),
+          ),
+          ParCelular(
+            a: MiniCelular(icone: Icons.mark_chat_unread_outlined, cor: esperando > 0 ? Cores.alerta : Cores.sucesso, valor: '$esperando', rotulo: 'Esperando resposta', aoTocar: () => context.go('/compras')),
+            b: MiniCelular(icone: Icons.local_shipping_outlined, cor: Theme.of(context).colorScheme.primary, valor: '${aCaminho.length}', rotulo: 'Pedidos a caminho', aoTocar: () => context.go('/compras/pedidos')),
+          ),
+        ],
         if (pedindo.isNotEmpty) ...[
           const SizedBox(height: 16),
           AcaoCelular(
@@ -119,7 +144,7 @@ class PainelComprasCelular extends ConsumerWidget {
                 cor: p.atrasado(hoje) ? Cores.perigo : Theme.of(context).colorScheme.primary,
                 titulo: '${p.codigo} · ${_forn(cad, p.fornecedor)}',
                 detalhe: '${p.etapa.rotulo} · previsão ${Formato.data(p.previsao)}',
-                direita: Text(Formato.moedaCurta(p.total), style: const TextStyle(fontWeight: FontWeight.w800)),
+                direita: veValores ? Text(Formato.moedaCurta(p.total), style: const TextStyle(fontWeight: FontWeight.w800)) : null,
                 aoTocar: () => context.go('/compras/pedidos'),
               ),
           ],
@@ -165,8 +190,15 @@ class _CotacoesCelularState extends ConsumerState<CotacoesCelular> {
               if (c != null && context.mounted) await abrirDetalheCotacao(context, ref, c.codigo);
             },
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
         ],
+        AcaoCelular(
+          icone: Icons.add_rounded,
+          rotulo: 'Nova cotação',
+          cheio: pedindo.isEmpty,
+          aoTocar: () => abrirNovaCotacao(context, ref),
+        ),
+        const SizedBox(height: 16),
         SeletorCapsulaFluida<bool>(
           valorSelecionado: _fechadas,
           itens: [
@@ -197,8 +229,6 @@ class _CotacoesCelularState extends ConsumerState<CotacoesCelular> {
                             Text(
                               [for (final i in c.itens.take(2)) cad.item(i.item)?.descricao ?? i.item].join(', ') + (c.itens.length > 2 ? ' e mais ${c.itens.length - 2}' : ''),
                               style: t.bodySmall,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
@@ -253,7 +283,7 @@ class _PedidosCelularState extends ConsumerState<PedidosCelular> {
     final hoje = ref.watch(hojeProvider);
     final n = ref.read(pedidosProvider.notifier);
     final t = Theme.of(context).textTheme;
-    final lista = pedidos.where((p) => (p.etapa == EtapaPedido.recebido) == _recebidos).toList();
+    final lista = pedidos.where((p) => !p.cancelado && (p.etapa == EtapaPedido.recebido) == _recebidos).toList();
     return ListaCelular(
       filhos: [
         Text('Pedidos', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -.6, fontSize: 32)),
@@ -263,7 +293,7 @@ class _PedidosCelularState extends ConsumerState<PedidosCelular> {
         SeletorCapsulaFluida<bool>(
           valorSelecionado: _recebidos,
           itens: [
-            ItemCapsula(valor: false, rotulo: 'Em aberto', badge: '${pedidos.where((p) => p.etapa != EtapaPedido.recebido).length}'),
+            ItemCapsula(valor: false, rotulo: 'Em aberto', badge: '${pedidos.where((p) => !p.cancelado && p.etapa != EtapaPedido.recebido).length}'),
             const ItemCapsula(valor: true, rotulo: 'Recebidos'),
           ],
           aoMudar: (v) => setState(() => _recebidos = v),
@@ -290,8 +320,8 @@ class _PedidosCelularState extends ConsumerState<PedidosCelular> {
                       ),
                       if (p.atrasado(hoje))
                         ChipCelular(texto: 'Atrasado ${p.diasAtraso(hoje)} d', cor: Cores.perigo)
-                      else if (p.etapa == EtapaPedido.emitido && RegrasCompra.precisaDiretoria(p))
-                        const ChipCelular(texto: 'Diretoria aprova', cor: Cores.alerta)
+                      else if (p.aguardandoDiretoria || (p.etapa == EtapaPedido.emitido && RegrasCompra.precisaDiretoria(p)))
+                        const ChipCelular(texto: 'Aguardando diretoria', cor: Cores.alerta)
                       else
                         ChipCelular(texto: p.etapa.rotulo, cor: p.etapa == EtapaPedido.recebido ? Cores.sucesso : Theme.of(context).colorScheme.primary),
                     ],

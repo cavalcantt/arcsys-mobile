@@ -13,14 +13,16 @@ import 'package:cadastros/cadastros.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:nucleo/nucleo.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../dominio/movimento.dart';
 import '../dominio/requisicao.dart';
 import '../dominio/servicos.dart';
+import 'banco_sessao.dart';
 import 'providers.dart';
 import 'requisicoes.dart';
+
+export 'banco_sessao.dart' show SessaoBanco;
 
 const _url = String.fromEnvironment('SUPABASE_URL', defaultValue: 'https://umakcltrliodajataicb.supabase.co');
 const _chave = String.fromEnvironment('SUPABASE_CHAVE', defaultValue: 'sb_publishable_N9Q7UhOvFV4inDvnV9mfhw_Fdu7N8pq');
@@ -67,8 +69,8 @@ class BancoEstoque {
 
   // ───────────── Login ─────────────
 
-  /// Entra com e-mail e senha. Devolve o nome e o perfil (cargo) do funcionário.
-  Future<({String nome, Cargo cargo})> entrar(String email, String senha) async {
+  /// Entra com e-mail e senha. Devolve a sessão completa do funcionário.
+  Future<SessaoBanco> entrar(String email, String senha) async {
     try {
       await _sb.auth.signInWithPassword(email: email.trim(), password: senha);
     } on AuthException catch (e) {
@@ -77,17 +79,10 @@ class BancoEstoque {
     return carregarSessao();
   }
 
-  /// Login com o Google. Na web, sai para o Google e volta para o app já logado
-  /// (quem retoma a sessão é o [retomar]). No celular, volta pelo link do app.
-  Future<void> entrarComGoogle() async {
-    await _sb.auth.signInWithOAuth(OAuthProvider.google, redirectTo: kIsWeb ? '${Uri.base.origin}/' : 'app.arcsys.gestao://login-callback');
-  }
+  Future<void> entrarComGoogle() async =>
+      _sb.auth.signInWithOAuth(OAuthProvider.google, redirectTo: kIsWeb ? '${Uri.base.origin}/' : 'app.arcsys.gestao://login-callback');
 
-  /// Já havia login salvo? Devolve o funcionário ou nulo.
-  Future<({String nome, Cargo cargo})?> retomar() async {
-    if (_sb.auth.currentSession == null) return null;
-    return carregarSessao();
-  }
+  Future<SessaoBanco?> retomar() async => _sb.auth.currentSession == null ? null : carregarSessao();
 
   Future<void> sair() async {
     await _canal?.unsubscribe();
@@ -96,23 +91,13 @@ class BancoEstoque {
     ref.read(bancoAtivoProvider.notifier).definir(false);
   }
 
-  Future<({String nome, Cargo cargo})> carregarSessao() async {
-    final uid = _sb.auth.currentUser?.id;
-    if (uid == null) throw StateError('Faça login para continuar.');
-    // primeiro login (Google ou e-mail): liga ao funcionário cadastrado com o mesmo e-mail
-    await _sb.schema('nucleo').rpc('vincular_login');
-    final f = await _sb.schema('nucleo').from('funcionarios').select('cod_funcionario, cod_grupo_empresa, nome, cargos(perfil)').eq('cod_usuario', uid).eq('ativo', true).order('cod_grupo_empresa').limit(1).maybeSingle();
-    if (f == null) {
-      final email = _sb.auth.currentUser?.email ?? 'este e-mail';
-      await _sb.auth.signOut();
-      throw StateError('$email não está cadastrado como funcionário. Peça ao administrador para cadastrar você com este e-mail.');
-    }
-    grupo = f['cod_grupo_empresa'] as int;
-    final perfil = (f['cargos'] as Linha?)?['perfil'] as String? ?? 'operacional';
+  Future<SessaoBanco> carregarSessao() async {
+    final s = await carregarSessaoNoBanco(_sb);
+    grupo = s.grupo;
     ref.read(bancoAtivoProvider.notifier).definir(true);
     await recarregar();
     _ouvir();
-    return (nome: f['nome'] as String, cargo: _porNome(Cargo.values, perfil, Cargo.operacional));
+    return s;
   }
 
   // ───────────── Fila de gravação ─────────────

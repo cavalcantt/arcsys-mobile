@@ -102,6 +102,18 @@ void main() {
     expect(depois.origem, OrigemRequisicao.setor);
   });
 
+  test('solicitação pode ser aceita ou devolvida com motivo', () {
+    final c = criar();
+    final r = c.read(requisicoesProvider.notifier).criar(setor: 'CER', itens: const [(item: '23', quantidade: 5)]);
+    c.read(requisicoesProvider.notifier).aceitar(r.codigo);
+    expect(c.read(requisicoesProvider).firstWhere((x) => x.codigo == r.codigo).situacao, SituacaoRequisicao.aceita);
+    expect(() => c.read(requisicoesProvider.notifier).devolver(r.codigo, 'nao'), throwsArgumentError);
+    c.read(requisicoesProvider.notifier).devolver(r.codigo, 'Ainda há saldo no depósito da filial.');
+    final dev = c.read(requisicoesProvider).firstWhere((x) => x.codigo == r.codigo);
+    expect(dev.situacao, SituacaoRequisicao.devolvida);
+    expect(dev.motivoDaDevolucao, 'Ainda há saldo no depósito da filial.');
+  });
+
   test('histórico de preço: último, menor, maior e quanto subiu', () {
     PedidoCompra p(String cod, String forn, DateTime d, double preco) =>
         PedidoCompra(codigo: cod, fornecedor: forn, linhas: [(item: '23', quantidade: 10, preco: preco)], emissao: d, previsao: d);
