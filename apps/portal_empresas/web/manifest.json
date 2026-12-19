@@ -1,12 +1,21 @@
 {
+    "id": "/",
     "name": "Cardassi",
     "short_name": "Cardassi",
+    "description": "App da Cardassi: estoque, compras, ordens de serviço, frota e patrimônio. Cada pessoa vê o que o cargo dela libera.",
     "start_url": "/",
+    "scope": "/",
     "display": "standalone",
+    "orientation": "portrait-primary",
     "background_color": "#F6F8FC",
     "theme_color": "#002B6D",
-    "description": "App da Cardassi: estoque, compras, ordens de serviço, frota e patrimônio. Cada pessoa vê o que o cargo dela libera.",
-    "orientation": "portrait-primary",
+    "handle_links": "preferred",
+    "launch_handler": {
+        "client_mode": [
+            "navigate-existing",
+            "auto"
+        ]
+    },
     "prefer_related_applications": false,
     "icons": [
         {
@@ -32,5 +41,19 @@
             "purpose": "maskable"
         }
     ],
-    "id": "/"
+    "shortcuts": [
+        {
+            "name": "Ler placa",
+            "short_name": "Ler placa",
+            "description": "Abre o leitor de QR e NFC do app",
+            "url": "/estoque/leitor",
+            "icons": [
+                {
+                    "src": "icons/Icon-192.png",
+                    "sizes": "192x192",
+                    "type": "image/png"
+                }
+            ]
+        }
+    ]
 }
