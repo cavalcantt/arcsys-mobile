@@ -1,4 +1,7 @@
+import 'package:cadastros/cadastros.dart';
+import 'package:estoque/src/dados/banco.dart';
 import 'package:estoque/src/dados/providers.dart';
+import 'package:estoque/src/dados/requisicoes.dart';
 import 'package:estoque/src/dominio/enderecos.dart';
 import 'package:estoque/src/dominio/movimento.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -102,5 +105,17 @@ void main() {
     for (final s in depois.saldos) {
       expect(s.quantidade, greaterThanOrEqualTo(0), reason: '${s.item}|${s.local}|${s.lote}');
     }
+  });
+
+  test('banco real ativo com catálogo vazio não quebra motor, alertas nem atendimentos', () {
+    final c = criar();
+    c.read(bancoAtivoProvider.notifier).definir(true);
+    c.read(movimentosBancoProvider.notifier).substituir(const []);
+    c.read(cadastrosProvider.notifier).substituir(const Cadastros(categorias: [], unidades: [], itens: [], fornecedores: [], locais: [], setores: []));
+
+    expect(c.read(motorProvider).saldos, isEmpty);
+    expect(c.read(alertasProvider), isEmpty);
+    expect(c.read(atendimentosProvider), isEmpty);
+    expect(c.read(requisicoesEstoqueProvider), isEmpty);
   });
 }

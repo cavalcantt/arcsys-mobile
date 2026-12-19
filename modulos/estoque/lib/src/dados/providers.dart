@@ -197,6 +197,9 @@ class EstoqueAcoes {
 /// Todos os movimentos: a simulação, as entradas que vieram de Compras e os
 /// lançamentos da sessão.
 final movimentosProvider = Provider<List<Movimento>>((ref) {
+  final banco = ref.watch(movimentosBancoProvider);
+  if (banco != null) return [...banco, ...ref.watch(lancamentosProvider)];
+  if (ref.watch(bancoAtivoProvider)) return ref.watch(lancamentosProvider);
   final demo = ref.watch(demoEstoqueProvider);
   final eventos = ref.watch(integracaoProvider);
   final cad = ref.watch(cadastrosProvider);
@@ -231,8 +234,6 @@ final movimentosProvider = Provider<List<Movimento>>((ref) {
       }
     }
   }
-  final banco = ref.watch(movimentosBancoProvider);
-  if (banco != null) return [...banco, ...ref.watch(lancamentosProvider)];
   return [...demo.movimentos, ...daCompra, ...ref.watch(lancamentosProvider)];
 });
 
@@ -255,7 +256,7 @@ final kitsProvider = NotifierProvider<KitsNotifier, List<KitServico>>(KitsNotifi
 
 class KitsNotifier extends Notifier<List<KitServico>> {
   @override
-  List<KitServico> build() => kitsDemo;
+  List<KitServico> build() => ref.watch(bancoAtivoProvider) ? const [] : kitsDemo;
   void substituir(List<KitServico> v) => state = v;
 
   KitServico? kit(String codigo) {
@@ -282,7 +283,7 @@ final enderecosProvider = NotifierProvider<EnderecosNotifier, List<EnderecoItem>
 
 class EnderecosNotifier extends Notifier<List<EnderecoItem>> {
   @override
-  List<EnderecoItem> build() => [for (final e in enderecosDemo.entries) (item: e.key, local: 'ALM', endereco: e.value)];
+  List<EnderecoItem> build() => ref.watch(bancoAtivoProvider) ? const [] : [for (final e in enderecosDemo.entries) (item: e.key, local: 'ALM', endereco: e.value)];
   void substituir(List<EnderecoItem> v) => state = v;
 
   /// Põe o item na posição. Cada posição guarda um item só, e o mesmo item
@@ -323,7 +324,7 @@ final atendimentosProvider = NotifierProvider<AtendimentosNotifier, List<Atendim
 
 class AtendimentosNotifier extends Notifier<List<Atendimento>> {
   @override
-  List<Atendimento> build() => ref.read(demoEstoqueProvider).atendimentos.reversed.toList();
+  List<Atendimento> build() => ref.watch(bancoAtivoProvider) ? const [] : ref.read(demoEstoqueProvider).atendimentos.reversed.toList();
   void substituir(List<Atendimento> v) => state = v;
 
   /// Baixa o kit do atendimento no almoxarifado e avisa o Financeiro do custo.

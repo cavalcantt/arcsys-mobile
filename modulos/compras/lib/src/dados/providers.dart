@@ -106,7 +106,7 @@ final cotacoesProvider = NotifierProvider<CotacoesNotifier, List<Cotacao>>(Cotac
 
 class CotacoesNotifier extends Notifier<List<Cotacao>> {
   @override
-  List<Cotacao> build() => cotacoesDemo(ref.read(hojeProvider));
+  List<Cotacao> build() => ref.watch(bancoComprasAtivoProvider) ? const [] : cotacoesDemo(ref.read(hojeProvider));
 
   void substituir(List<Cotacao> lista) => state = lista;
 
@@ -192,7 +192,7 @@ final pedidosProvider = NotifierProvider<PedidosNotifier, List<PedidoCompra>>(Pe
 
 class PedidosNotifier extends Notifier<List<PedidoCompra>> {
   @override
-  List<PedidoCompra> build() => pedidosDemo(ref.read(hojeProvider));
+  List<PedidoCompra> build() => ref.watch(bancoComprasAtivoProvider) ? const [] : pedidosDemo(ref.read(hojeProvider));
 
   void substituir(List<PedidoCompra> lista) => state = lista;
 

@@ -18,6 +18,7 @@ class RequisicoesEstoqueNotifier extends Notifier<List<RequisicaoEstoque>> {
 
   @override
   List<RequisicaoEstoque> build() {
+    if (ref.watch(bancoAtivoProvider)) return const [];
     final hoje = ref.read(hojeProvider);
     return [
       RequisicaoEstoque(

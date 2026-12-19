@@ -24,11 +24,12 @@ Usuario usuarioDoBanco(WidgetRef ref, SessaoBanco f) {
   ref.read(regrasCargoProvider.notifier).substituir(f.regrasTelas);
   if (f.contratados.contains(ModuloId.compras)) unawaited(ref.read(bancoComprasProvider).iniciar(f.grupo));
   final todos = ref.read(profissionaisProvider);
-  final base = usuarioDoProfissional(ref, todos.where((p) => p.cargo == f.cargo).firstOrNull ?? todos.first);
+  final refProf = todos.where((p) => p.cargo == f.cargo).firstOrNull ?? todos.firstOrNull;
+  final baseModulos = refProf == null ? f.contratados : usuarioDoProfissional(ref, refProf).modulos;
   return Usuario(
     nome: f.nome,
     cargo: f.cargo,
-    modulos: f.contratados.intersection(base.modulos.isEmpty ? f.contratados : {...base.modulos, ...f.contratados}),
+    modulos: f.contratados.intersection(baseModulos.isEmpty ? f.contratados : {...baseModulos, ...f.contratados}),
     telasExtras: f.telasExtras,
     telasOcultas: f.telasOcultas,
   );

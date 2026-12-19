@@ -47,6 +47,9 @@ const _equipe = ['Carlos Henrique', 'Juliana Prado', 'Marta Ribeiro', 'Rogério 
 
 /// Simulação com semente fixa: a demonstração é sempre igual para o mesmo "hoje".
 DemoEstoque gerarDemoEstoque({required DateTime hoje, required Cadastros cadastros}) {
+  if (cadastros.itens.isEmpty || cadastros.locais.isEmpty) {
+    return (movimentos: const [], atendimentos: const []);
+  }
   final rnd = Random(42);
   final motor = MotorEstoque(const [], cadastros);
   final atendimentos = <Atendimento>[];
