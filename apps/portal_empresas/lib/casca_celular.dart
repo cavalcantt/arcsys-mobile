@@ -1,4 +1,5 @@
 import 'package:compras/compras.dart';
+import 'package:equipe/equipe.dart';
 import 'package:estoque/estoque.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -328,6 +329,7 @@ class CascaCelular extends ConsumerWidget {
                       onPressed: () {
                         Navigator.pop(ctx);
                         ref.read(visaoCelularOverrideProvider.notifier).definir(null);
+                        ref.invalidate(empresaEditadaProvider);
                         if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).desligar();
                         if (ref.read(bancoAtivoProvider)) ref.read(bancoEstoqueProvider).sair();
                         ref.read(usuarioProvider.notifier).sair();

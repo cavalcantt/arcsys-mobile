@@ -19,7 +19,9 @@ Usuario usuarioDoProfissional(WidgetRef ref, Profissional p) {
 /// permissões, regras por tela e exceções individuais vindas do Supabase.
 Usuario usuarioDoBanco(WidgetRef ref, SessaoBanco f) {
   final org = ref.read(organizacaoProvider);
-  ref.read(empresaEditadaProvider.notifier).salvar(org.copyWith(modulosContratados: f.contratados));
+  ref.read(empresaEditadaProvider.notifier).salvar(
+    org.copyWith(nome: f.nomeGrupo, tirarLogo: f.grupo != 1, modulosContratados: f.contratados),
+  );
   ref.read(permissoesSistemaProvider.notifier).substituir(f.permissoes);
   ref.read(regrasCargoProvider.notifier).substituir(f.regrasTelas);
   if (f.contratados.contains(ModuloId.compras)) unawaited(ref.read(bancoComprasProvider).iniciar(f.grupo));

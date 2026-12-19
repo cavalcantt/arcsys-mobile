@@ -6,6 +6,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// Dados da sessão carregados no login (contrato, permissões e exceções reais do banco).
 typedef SessaoBanco = ({
   String nome,
+  String nomeGrupo,
   Cargo cargo,
   int grupo,
   bool trocarSenha,
@@ -54,6 +55,8 @@ Future<SessaoBanco> carregarSessaoNoBanco(SupabaseClient sb) async {
     sb.schema('nucleo').from('telas').select('rota, perfis').eq('cod_grupo_empresa', grp),
     sb.schema('nucleo').from('funcionarios_telas').select('rota, liberada').eq('cod_funcionario', codFunc),
   ]);
+  final grpRow = await sb.schema('nucleo').from('grupos_empresa').select('descricao').eq('cod_grupo_empresa', grp).maybeSingle();
+  final nomeGrupo = grpRow?['descricao'] as String? ?? 'ArcSys';
   final contratados = <ModuloId>{
     for (final c in (extras[0] as List).cast<Map<String, dynamic>>())
       if (c['data_fim'] == null || '${c['data_fim']}'.compareTo(hoje) >= 0)
@@ -74,5 +77,5 @@ Future<SessaoBanco> carregarSessaoNoBanco(SupabaseClient sb) async {
   for (final e in (extras[3] as List).cast<Map<String, dynamic>>()) {
     (e['liberada'] == true ? telasExtras : telasOcultas).add('${e['rota']}');
   }
-  return (nome: nome, cargo: _porNome(Cargo.values, perfil, Cargo.operacional), grupo: grp, trocarSenha: trocarSenha, dominioLogin: dominioLogin, contratados: contratados, permissoes: permissoes, regrasTelas: regrasTelas, telasExtras: telasExtras, telasOcultas: telasOcultas);
+  return (nome: nome, nomeGrupo: nomeGrupo, cargo: _porNome(Cargo.values, perfil, Cargo.operacional), grupo: grp, trocarSenha: trocarSenha, dominioLogin: dominioLogin, contratados: contratados, permissoes: permissoes, regrasTelas: regrasTelas, telasExtras: telasExtras, telasOcultas: telasOcultas);
 }
