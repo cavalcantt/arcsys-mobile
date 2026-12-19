@@ -128,3 +128,49 @@ class BotaoFlutuanteCelular extends StatelessWidget {
     );
   }
 }
+
+class SeletorVisaoCelular extends StatelessWidget {
+  const SeletorVisaoCelular({super.key, required this.operacao, required this.aoMudar});
+  final bool operacao;
+  final ValueChanged<bool> aoMudar;
+
+  @override
+  Widget build(BuildContext context) {
+    final cor = Theme.of(context).colorScheme.primary;
+    Widget botao(String rotulo, IconData icone, bool ativo, VoidCallback onTap) => Expanded(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(Raio.m),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+          decoration: BoxDecoration(
+            color: ativo ? cor.withValues(alpha: .12) : Colors.transparent,
+            borderRadius: BorderRadius.circular(Raio.m),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icone, size: 18, color: ativo ? cor : Cores.textoSuave),
+              const SizedBox(width: 6),
+              Text(
+                rotulo,
+                style: TextStyle(fontSize: 13, fontWeight: ativo ? FontWeight.w700 : FontWeight.w500, color: ativo ? cor : Cores.textoSuave),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return Superficie(
+      padding: const EdgeInsets.all(6),
+      child: Row(
+        children: [
+          botao('Gestão', Icons.space_dashboard_outlined, !operacao, () => aoMudar(false)),
+          const SizedBox(width: 6),
+          botao('Operação', Icons.qr_code_scanner_rounded, operacao, () => aoMudar(true)),
+        ],
+      ),
+    );
+  }
+}

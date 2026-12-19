@@ -84,6 +84,7 @@ class BancoCompras {
     _espera?.cancel();
     _grupo = null;
     ref.read(bancoComprasAtivoProvider.notifier).definir(false);
+    ref..invalidate(cotacoesProvider)..invalidate(pedidosProvider)..invalidate(requisicoesProvider);
   }
 
   void _enfileirar(Future<void> Function() tarefa) {

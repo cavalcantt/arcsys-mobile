@@ -81,13 +81,14 @@ class CascaCelular extends ConsumerWidget {
 
     final perms = ref.watch(permissoesSistemaProvider);
     final ehGestor = podeFazer(u, PermissaoSistema.verBI, perms);
-    final operacao = perfilDoCargo(u?.cargo) == PerfilCelular.operacao;
+    final visaoOverride = ref.watch(visaoCelularOverrideProvider);
+    final operacao = perfilEfetivoCelular(u?.cargo, visaoOverride) == PerfilCelular.operacao;
     final meus = [
       for (final m in catalogoModulos.values)
         if (org.contratou(m.id) && (u?.podeAbrir(m.id) ?? false) && inicioNoCelular.containsKey(m.id) && pode(inicioNoCelular[m.id]!)) m.id,
     ];
     final atualMod = moduloDoCaminho(caminho) ?? (meus.isEmpty ? ModuloId.almoxarifado : meus.first);
-    final usarQrNaBarra = atualMod == ModuloId.almoxarifado && operacao && pode('/estoque/leitor');
+    final usarQrNaBarra = atualMod == ModuloId.almoxarifado && pode('/estoque/leitor');
     final pendentesSol = atualMod == ModuloId.compras ? ref.watch(requisicoesProvider).where((r) => r.pendenteAnalise).length : 0;
     final pendentesPed = atualMod == ModuloId.compras
         ? ref.watch(pedidosProvider).where((p) => !p.cancelado && (p.etapa == EtapaPedido.emitido || p.atrasado(ref.watch(hojeProvider)))).length
@@ -268,13 +269,20 @@ class CascaCelular extends ConsumerWidget {
   /// "Mais": o pouco que não entra na barra, os outros módulos e quem está usando o app.
   void _abrirMais(BuildContext context, WidgetRef ref, Map<String, TelaModulo> telas, bool Function(String) pode, ModuloId atualMod, List<ModuloId> meus) {
     final u = ref.read(usuarioProvider);
-    final operacao = perfilDoCargo(u?.cargo) == PerfilCelular.operacao;
-    // o "Mais" de cada perfil: quem opera vê o que sobra do dia a dia; quem
-    // acompanha vê só serviço, materiais e movimentações
+    final operacao = perfilEfetivoCelular(u?.cargo, ref.read(visaoCelularOverrideProvider)) == PerfilCelular.operacao;
     // quem opera tem ler a etiqueta e o inventário nos cartões de Lançamentos:
     // aqui sobra só a validade
     const noMaisDaOperacao = ['/estoque/validade'];
-    const noMaisDaGestao = ['/estoque/atendimentos', '/estoque/itens', '/estoque/movimentacoes'];
+    const noMaisDaGestao = [
+      '/estoque/leitor',
+      '/estoque/itens',
+      '/estoque/movimentacoes',
+      '/estoque/inventario',
+      '/estoque/validade',
+      '/estoque/requisicoes',
+      '/estoque/balcao',
+      '/estoque/atendimentos',
+    ];
     const noMaisCompras = ['/compras/requisicoes', '/compras/painel'];
     final lista = [
       if (atualMod == ModuloId.almoxarifado)
@@ -319,6 +327,7 @@ class CascaCelular extends ConsumerWidget {
                     TextButton(
                       onPressed: () {
                         Navigator.pop(ctx);
+                        ref.read(visaoCelularOverrideProvider.notifier).definir(null);
                         if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).desligar();
                         if (ref.read(bancoAtivoProvider)) ref.read(bancoEstoqueProvider).sair();
                         ref.read(usuarioProvider.notifier).sair();
@@ -329,6 +338,19 @@ class CascaCelular extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: Espaco.m),
+              if (podeAlternarVisaoCelular(u.cargo) && atualMod == ModuloId.almoxarifado) ...[
+                Text('VISÃO DO APP', style: t.bodySmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: .8)),
+                const SizedBox(height: Espaco.p),
+                SeletorVisaoCelular(
+                  operacao: operacao,
+                  aoMudar: (usarOperacao) {
+                    ref.read(visaoCelularOverrideProvider.notifier).definir(usarOperacao ? PerfilCelular.operacao : PerfilCelular.gestao);
+                    Navigator.pop(ctx);
+                    context.go('/estoque');
+                  },
+                ),
+                const SizedBox(height: Espaco.m),
+              ],
             ],
             Superficie(
               padding: EdgeInsets.zero,

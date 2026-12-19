@@ -248,6 +248,11 @@ class MovimentosBancoNotifier extends Notifier<List<Movimento>?> {
     state = ms;
     ref.read(lancamentosProvider.notifier).limpar();
   }
+
+  void limpar() {
+    state = null;
+    ref.read(lancamentosProvider.notifier).limpar();
+  }
 }
 
 final motorProvider = Provider<MotorEstoque>((ref) => MotorEstoque(ref.watch(movimentosProvider), ref.watch(cadastrosProvider)));

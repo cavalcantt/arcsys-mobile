@@ -100,13 +100,23 @@ class _MapaEstoqueTelaState extends ConsumerState<MapaEstoqueTela> {
         if (l.temPrateleiras) l,
     ];
     if (comPrateleira.isEmpty) {
+      final noCelular = MediaQuery.sizeOf(context).shortestSide < Quebra.celular;
       return TelaPadrao(
         titulo: 'Mapa do estoque',
         passos: MapaEstoqueTela.passos,
         filhos: [
-          const EstadoVazio(titulo: 'Nenhum local com prateleiras', texto: 'Cadastre os corredores e níveis em Locais e prateleiras.', icone: Icons.shelves),
+          EstadoVazio(
+            titulo: noCelular ? 'Nenhuma prateleira cadastrada' : 'Nenhum local com prateleiras',
+            texto: noCelular
+                ? 'Cadastre os corredores e níveis dos locais no Portal Web (Estoque › Locais e prateleiras) para visualizar o galpão em 3D aqui.'
+                : 'Cadastre os corredores e níveis em Locais e prateleiras.',
+            icone: Icons.shelves,
+          ),
           Center(
-            child: FilledButton(onPressed: () => context.go('/estoque/locais'), child: const Text('Ir para Locais')),
+            child: FilledButton(
+              onPressed: () => context.go(noCelular ? '/estoque' : '/estoque/locais'),
+              child: Text(noCelular ? 'Voltar ao início' : 'Ir para Locais'),
+            ),
           ),
         ],
       );

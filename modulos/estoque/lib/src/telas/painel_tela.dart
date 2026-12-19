@@ -52,7 +52,8 @@ class _PainelEstoqueTelaState extends ConsumerState<PainelEstoqueTela> {
     // celular: quem opera o galpão vê os botões do dia a dia; quem acompanha
     // vê os números e o dinheiro
     if (MediaQuery.sizeOf(context).width < Quebra.celular) {
-      return perfilDoCargo(ref.watch(usuarioProvider)?.cargo) == PerfilCelular.operacao ? const PainelOperacao() : const PainelCelular();
+      final operacao = perfilEfetivoCelular(ref.watch(usuarioProvider)?.cargo, ref.watch(visaoCelularOverrideProvider)) == PerfilCelular.operacao;
+      return operacao ? const PainelOperacao() : const PainelCelular();
     }
     final motor = ref.watch(motorProvider);
     final cad = ref.watch(cadastrosProvider);

@@ -54,6 +54,7 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
   @override
   void initState() {
     super.initState();
+    if (Uri.base.queryParameters.containsKey('demo')) return;
     Future.microtask(() async {
       try {
         final f = await ref.read(bancoEstoqueProvider).retomar();

@@ -34,7 +34,7 @@ final rotasProvider = Provider<GoRouter>((ref) {
         if (!naEntrada && estado.uri.path.startsWith('/i/')) {
           Future.microtask(() => ref.read(destinoAposEntrarProvider.notifier).guardar(estado.uri.toString()));
         }
-        return naEntrada ? null : '/entrar';
+        return naEntrada ? null : (Uri.base.queryParameters.containsKey('demo') ? '/entrar?demo=1' : '/entrar');
       }
       if (naEntrada) {
         final destino = ref.read(destinoAposEntrarProvider);

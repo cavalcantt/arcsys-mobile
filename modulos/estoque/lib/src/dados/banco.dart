@@ -93,6 +93,9 @@ class BancoEstoque {
     _canal = null;
     await _sb.auth.signOut();
     ref.read(bancoAtivoProvider.notifier).definir(false);
+    ref.read(movimentosBancoProvider.notifier).limpar();
+    ref..invalidate(cadastrosProvider)..invalidate(kitsProvider)..invalidate(enderecosProvider);
+    ref..invalidate(atendimentosProvider)..invalidate(requisicoesEstoqueProvider)..invalidate(configuracaoProvider);
   }
 
   Future<SessaoBanco> carregarSessao() async {

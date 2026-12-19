@@ -31,8 +31,9 @@ void main() {
   testWidgets('celular: barra embaixo e início em cartões', (tester) async {
     await abrirNoCelular(tester);
     expect(find.byType(Drawer), findsNothing);
-    // o botão redondo da barra é a IA
+    // o botão redondo da barra lê QR e a IA fica no topo
     expect(find.byTooltip('Pergunte ao estoque'), findsOneWidget);
+    expect(find.text('Ler QR'), findsOneWidget);
     // gestão: a navegação das especificações (Home, Mapa 3D, Relatórios)
     for (final r in ['Início', 'Mapa 3D', 'Relatórios', 'Mais']) {
       expect(find.text(r), findsOneWidget, reason: r);
@@ -254,5 +255,21 @@ void main() {
     for (final r in ['Mapa do estoque', 'Baixa por serviço', 'Inventário', 'Relatórios', 'Ler placa ou código']) {
       expect(find.text(r), findsNothing, reason: r);
     }
+  });
+
+  testWidgets('gestão: menu Mais alterna para visão Operação', (tester) async {
+    await abrirNoCelular(tester);
+    await tester.tap(find.text('Mais'));
+    await tester.pumpAndSettle();
+    expect(find.text('Gestão'), findsOneWidget);
+    expect(find.text('Operação'), findsOneWidget);
+    expect(find.text('Ler placa ou código'), findsOneWidget);
+    await tester.tap(find.text('Operação'));
+    await tester.pumpAndSettle();
+    expect(find.text('Materiais'), findsOneWidget);
+    expect(find.text('Lançar'), findsOneWidget);
+    expect(find.text('Ler QR'), findsOneWidget);
+    expect(find.byTooltip('Pergunte ao estoque'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

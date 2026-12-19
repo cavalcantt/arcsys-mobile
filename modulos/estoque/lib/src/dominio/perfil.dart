@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nucleo/nucleo.dart';
 
 /// Como a pessoa usa o app no celular.
@@ -16,3 +17,20 @@ PerfilCelular perfilDoCargo(Cargo? cargo) => switch (cargo) {
   Cargo.almoxarife || Cargo.operacional => PerfilCelular.operacao,
   _ => PerfilCelular.gestao,
 };
+
+/// Permite que gestores e administradores testem a visão operacional no celular.
+bool podeAlternarVisaoCelular(Cargo? cargo) =>
+    cargo == Cargo.administrador || cargo == Cargo.diretoria || cargo == Cargo.gerente;
+
+PerfilCelular perfilEfetivoCelular(Cargo? cargo, PerfilCelular? override) =>
+    podeAlternarVisaoCelular(cargo) && override != null ? override : perfilDoCargo(cargo);
+
+final visaoCelularOverrideProvider =
+    NotifierProvider<VisaoCelularOverrideNotifier, PerfilCelular?>(VisaoCelularOverrideNotifier.new);
+
+class VisaoCelularOverrideNotifier extends Notifier<PerfilCelular?> {
+  @override
+  PerfilCelular? build() => null;
+
+  void definir(PerfilCelular? v) => state = v;
+}
