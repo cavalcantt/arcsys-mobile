@@ -1,6 +1,6 @@
 // Os mapas do banco chegam como dynamic: a conversão é feita campo a campo aqui.
 // ignore_for_file: argument_type_not_assignable
-// Liga o estoque ao banco da plataforma (Supabase), igual à web (portal_gestao_web/src/nucleo/banco.ts).
+// Liga o estoque ao banco da plataforma (Supabase), igual à web (arcsys_portal_web/src/nucleo/banco.ts).
 //
 // Depois do login, lê o banco e preenche os mesmos providers que as telas já
 // usam. Cada ação confere as regras na hora e, em seguida, vai para a função do
