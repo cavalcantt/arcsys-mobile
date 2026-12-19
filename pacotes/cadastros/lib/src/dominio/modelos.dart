@@ -227,11 +227,14 @@ enum TipoLocal {
 /// as prateleiras (corredor × nível) do mapa. Os itens são o nível 3.
 @immutable
 class LocalEstoque {
-  const LocalEstoque({required this.codigo, required this.nome, required this.tipo, this.corredores = const [], this.niveis = 0, this.ativo = true, this.categorias = const {}});
+  const LocalEstoque({required this.codigo, required this.nome, required this.tipo, this.corredores = const [], this.niveis = 0, this.ativo = true, this.categorias = const {}, this.filial});
 
   final String codigo;
   final String nome;
   final TipoLocal tipo;
+
+  /// Nome da filial dona do local (quando houver mais de uma filial).
+  final String? filial;
 
   /// Letras dos corredores (A, B, C). Vazio = local sem prateleiras.
   final List<String> corredores;
@@ -254,7 +257,7 @@ class LocalEstoque {
       for (var n = 1; n <= niveis; n++) '$c-$n',
   ];
 
-  LocalEstoque copyWith({String? nome, TipoLocal? tipo, List<String>? corredores, int? niveis, bool? ativo, Set<String>? categorias}) => LocalEstoque(
+  LocalEstoque copyWith({String? nome, TipoLocal? tipo, List<String>? corredores, int? niveis, bool? ativo, Set<String>? categorias, String? filial}) => LocalEstoque(
     codigo: codigo,
     nome: nome ?? this.nome,
     tipo: tipo ?? this.tipo,
@@ -262,6 +265,7 @@ class LocalEstoque {
     niveis: niveis ?? this.niveis,
     ativo: ativo ?? this.ativo,
     categorias: categorias ?? this.categorias,
+    filial: filial ?? this.filial,
   );
   String get rotulo => '$codigo · $nome';
 }

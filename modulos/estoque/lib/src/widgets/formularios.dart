@@ -8,6 +8,7 @@ import '../dados/banco.dart';
 import '../dados/providers.dart';
 import '../dominio/configuracao.dart';
 import '../dominio/motor.dart';
+import '../dominio/perfil.dart';
 import 'comprovante.dart';
 import 'pegue_lotes.dart';
 
@@ -79,12 +80,13 @@ class _FormularioState extends ConsumerState<_Formulario> {
   String? _erro;
   String? _aviso;
 
-  ({List<LocalEstoque> locais, List<Setor> setores, String local, String destino, String? setor}) _resolverPadroes(Cadastros cad, ConfiguracaoEstoque cfg) {
+  ({List<LocalEstoque> locais, List<Setor> setores, String local, String destino, String? setor}) _resolverPadroes(Cadastros cad, ConfiguracaoEstoque cfg, String? filialAtiva) {
     final locais = cad.locaisAtivos.isNotEmpty ? cad.locaisAtivos : cad.locais;
     final codLocais = {for (final l in locais) l.codigo};
+    final daFilial = filialAtiva == null ? null : locais.where((l) => l.filial == filialAtiva).map((l) => l.codigo).firstOrNull;
     final localPadrao = _local != null && codLocais.contains(_local)
         ? _local!
-        : (codLocais.contains(cfg.localPadrao) ? cfg.localPadrao : (locais.isNotEmpty ? locais.first.codigo : ''));
+        : (daFilial ?? (codLocais.contains(cfg.localPadrao) ? cfg.localPadrao : (locais.isNotEmpty ? locais.first.codigo : '')));
     final destinoPadrao = _destino != null && codLocais.contains(_destino) && _destino != localPadrao
         ? _destino!
         : (locais.where((l) => l.codigo != localPadrao).map((l) => l.codigo).firstOrNull ?? localPadrao);
@@ -147,7 +149,7 @@ class _FormularioState extends ConsumerState<_Formulario> {
     if (q == null || (widget.modo != _Modo.ajuste && q <= 0)) return _falhar('Informe a quantidade.');
     final l = ref.read(acoesEstoqueProvider);
     final cfg = ref.read(configuracaoProvider);
-    final pad = _resolverPadroes(cad, cfg);
+    final pad = _resolverPadroes(cad, cfg, ref.read(filialAtivaProvider));
     final veValores = podeFazer(ref.read(usuarioProvider), PermissaoSistema.verValores, ref.read(permissoesSistemaProvider));
     try {
       switch (widget.modo) {
@@ -199,125 +201,130 @@ class _FormularioState extends ConsumerState<_Formulario> {
     final hoje = ref.watch(hojeProvider);
     final bancoAtivo = ref.watch(bancoAtivoProvider);
     final veValores = podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider));
-    final pad = _resolverPadroes(cad, cfg);
+    final pad = _resolverPadroes(cad, cfg, ref.watch(filialAtivaProvider));
     final item = _item == null ? null : cad.item(_item!);
     final t = Theme.of(context).textTheme;
     final entrada = widget.modo == _Modo.entrada;
     final passo = (item != null && (cad.unidade(item.unidade)?.fracionada ?? false)) ? 0.5 : 1.0;
 
-    DropdownButtonFormField<String> local(String rotulo, String valor, ValueChanged<String> mudar) => DropdownButtonFormField<String>(
-      isExpanded: true,
-      initialValue: valor,
-      decoration: InputDecoration(labelText: rotulo),
-      items: [for (final l in pad.locais) DropdownMenuItem(value: l.codigo, child: Text(l.rotulo))],
-      onChanged: (v) => setState(() => mudar(v ?? valor)),
+    Widget local(String rotulo, String valor, ValueChanged<String> mudar) => CampoRotulado(
+      rotulo: rotulo,
+      child: DropdownButtonFormField<String>(
+        isExpanded: true,
+        initialValue: valor,
+        items: [for (final l in pad.locais) DropdownMenuItem(value: l.codigo, child: Text(l.rotulo, maxLines: 1, softWrap: false))],
+        onChanged: (v) => setState(() => mudar(v ?? valor)),
+      ),
     );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (entrada && !bancoAtivo) ...[
-          OutlinedButton.icon(onPressed: _lerNota, icon: const Icon(Icons.qr_code_scanner_rounded, size: 18), label: const Text('Ler chave da NF-e (preenche sozinho)')),
+          OutlinedButton.icon(onPressed: _lerNota, icon: const Icon(Icons.qr_code_scanner_rounded, size: 18), label: const Text('Ler chave da NF-e', maxLines: 1, softWrap: false)),
           const SizedBox(height: Espaco.g),
         ],
-        Autocomplete<ItemCadastro>(
-          key: ValueKey(_item),
-          initialValue: TextEditingValue(text: item?.rotulo ?? ''),
-          displayStringForOption: (i) => i.rotulo,
-          optionsBuilder: (v) {
-            return cad.itens.where((i) => i.ativo && RegrasCadastro.corresponde(i, v.text)).take(12);
-          },
-          onSelected: (i) => setState(() {
-            _item = i.codigo;
-            _erro = null;
-            _aviso = widget.modo == _Modo.entrada && i.controle == ControleItem.loteValidade ? _avisoLote : null;
-          }),
-          fieldViewBuilder: (context, ctrl, foco, enviar) => TextField(
-            controller: ctrl,
-            focusNode: foco,
-            decoration: const InputDecoration(labelText: 'Item (código ou descrição)', prefixIcon: Icon(Icons.search_rounded)),
+        CampoRotulado(
+          rotulo: 'Material',
+          ajuda: item == null
+              ? null
+              : 'Saldo em ${cad.local(pad.local)?.nome}: ${Formato.quantidade(motor.disponivel(item.codigo, pad.local, hoje: hoje))} ${item.unidade} disponível · ${item.controle.rotulo}',
+          child: Autocomplete<ItemCadastro>(
+            key: ValueKey(_item),
+            initialValue: TextEditingValue(text: item?.rotulo ?? ''),
+            displayStringForOption: (i) => i.rotulo,
+            optionsBuilder: (v) {
+              return cad.itens.where((i) => i.ativo && RegrasCadastro.corresponde(i, v.text)).take(12);
+            },
+            onSelected: (i) => setState(() {
+              _item = i.codigo;
+              _erro = null;
+              _aviso = widget.modo == _Modo.entrada && i.controle == ControleItem.loteValidade ? _avisoLote : null;
+            }),
+            fieldViewBuilder: (context, ctrl, foco, enviar) => TextField(
+              controller: ctrl,
+              focusNode: foco,
+              decoration: const InputDecoration(hintText: 'Digite o código ou descrição', prefixIcon: Icon(Icons.search_rounded)),
+            ),
           ),
-        ),
-        if (item != null) ...[
-          const SizedBox(height: Espaco.p),
-          Text(
-            'Saldo em ${cad.local(pad.local)?.nome}: ${Formato.quantidade(motor.disponivel(item.codigo, pad.local, hoje: hoje))} ${item.unidade} disponível · ${item.controle.rotulo}',
-            style: t.bodySmall,
-          ),
-        ],
-        const SizedBox(height: Espaco.g),
-        Row(
-          children: [
-            Expanded(child: local(entrada ? 'Local de entrada' : 'Local de origem', pad.local, (v) => _local = v)),
-            if (widget.modo == _Modo.transferencia) ...[const SizedBox(width: Espaco.m), Expanded(child: local('Destino', pad.destino, (v) => _destino = v))],
-            if (widget.modo == _Modo.saida && pad.setores.isNotEmpty) ...[
-              const SizedBox(width: Espaco.m),
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: pad.setor,
-                  decoration: const InputDecoration(labelText: 'Setor que recebe'),
-                  items: [for (final s in pad.setores) DropdownMenuItem(value: s.codigo, child: Text(s.nome))],
-                  onChanged: (v) => setState(() => _setor = v),
-                ),
-              ),
-            ],
-          ],
         ),
         const SizedBox(height: Espaco.g),
         if (widget.modo == _Modo.ajuste)
-          TextField(
-            controller: _qtd,
-            onChanged: (_) => setState(() {}),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-            decoration: InputDecoration(labelText: 'Diferença (use - para tirar)', suffixText: item?.unidade),
+          CampoRotulado(
+            rotulo: 'Diferença (use - para tirar)',
+            child: TextField(
+              controller: _qtd,
+              onChanged: (_) => setState(() {}),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+              decoration: InputDecoration(suffixText: item?.unidade),
+            ),
           )
         else
-          Row(
-            children: [
-              SizedBox(
-                width: 52,
-                height: 52,
-                child: IconButton.filledTonal(
-                  tooltip: 'Menos',
-                  onPressed: (_num(_qtd) ?? 0) <= 0 ? null : () => _somarQtd(-passo),
-                  icon: const Icon(Icons.remove_rounded, size: 26),
+          CampoRotulado(
+            rotulo: 'Quantidade',
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 52,
+                  height: 52,
+                  child: IconButton.filledTonal(
+                    tooltip: 'Menos',
+                    onPressed: (_num(_qtd) ?? 0) <= 0 ? null : () => _somarQtd(-passo),
+                    icon: const Icon(Icons.remove_rounded, size: 26),
+                  ),
                 ),
-              ),
-              const SizedBox(width: Espaco.p),
-              Expanded(
-                child: TextField(
-                  controller: _qtd,
-                  textAlign: TextAlign.center,
-                  style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-                  onChanged: (_) => setState(() {}),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  decoration: InputDecoration(labelText: 'Quantidade', suffixText: item?.unidade),
+                const SizedBox(width: Espaco.p),
+                Expanded(
+                  child: TextField(
+                    controller: _qtd,
+                    textAlign: TextAlign.center,
+                    style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                    onChanged: (_) => setState(() {}),
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: InputDecoration(suffixText: item?.unidade),
+                  ),
                 ),
-              ),
-              const SizedBox(width: Espaco.p),
-              SizedBox(
-                width: 52,
-                height: 52,
-                child: IconButton.filled(
-                  tooltip: 'Mais',
-                  onPressed: () => _somarQtd(passo),
-                  icon: const Icon(Icons.add_rounded, size: 26),
+                const SizedBox(width: Espaco.p),
+                SizedBox(
+                  width: 52,
+                  height: 52,
+                  child: IconButton.filled(
+                    tooltip: 'Mais',
+                    onPressed: () => _somarQtd(passo),
+                    icon: const Icon(Icons.add_rounded, size: 26),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
+        const SizedBox(height: Espaco.g),
+        local(entrada ? 'Local de entrada' : 'Local de origem', pad.local, (v) => _local = v),
+        if (widget.modo == _Modo.transferencia) ...[const SizedBox(height: Espaco.g), local('Local de destino', pad.destino, (v) => _destino = v)],
+        if (widget.modo == _Modo.saida && pad.setores.isNotEmpty) ...[
+          const SizedBox(height: Espaco.g),
+          CampoRotulado(
+            rotulo: 'Setor que recebe',
+            child: DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: pad.setor,
+              items: [for (final s in pad.setores) DropdownMenuItem(value: s.codigo, child: Text(s.nome, maxLines: 1, softWrap: false))],
+              onChanged: (v) => setState(() => _setor = v),
+            ),
+          ),
+        ],
         if (entrada && veValores) ...[
           const SizedBox(height: Espaco.g),
-          TextField(
-            controller: _custo,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: 'Custo unitário (opcional)',
-              prefixText: 'R\$ ',
-              hintText: item == null
-                  ? null
-                  : Formato.decimal(motor.custoMedio(item.codigo) > 0 ? motor.custoMedio(item.codigo) : item.custoReferencia, casas: 2),
+          CampoRotulado(
+            rotulo: 'Custo unitário (opcional)',
+            child: TextField(
+              controller: _custo,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                prefixText: 'R\$ ',
+                hintText: item == null
+                    ? '0,00'
+                    : Formato.decimal(motor.custoMedio(item.codigo) > 0 ? motor.custoMedio(item.codigo) : item.custoReferencia, casas: 2),
+              ),
             ),
           ),
         ],
@@ -326,38 +333,31 @@ class _FormularioState extends ConsumerState<_Formulario> {
           PegueLotes(item: item.codigo, local: pad.local, quantidade: double.tryParse(_qtd.text.replaceAll(',', '.')) ?? 0),
         if (entrada) ...[
           const SizedBox(height: Espaco.g),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _doc,
-                  decoration: const InputDecoration(labelText: 'Nota fiscal'),
-                ),
-              ),
-              if (item?.controle != ControleItem.quantidade) ...[
-                const SizedBox(width: Espaco.m),
-                Expanded(
-                  child: TextField(
-                    controller: _lote,
-                    decoration: InputDecoration(labelText: item?.controle == ControleItem.serie ? 'Série (base)' : 'Lote'),
-                  ),
-                ),
-              ],
-              if (item?.controle == ControleItem.loteValidade) ...[
-                const SizedBox(width: Espaco.m),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      final d = await showDatePicker(context: context, firstDate: hoje, lastDate: DateTime(hoje.year + 5), initialDate: _validade ?? hoje.add(const Duration(days: 180)));
-                      if (d != null) setState(() => _validade = d);
-                    },
-                    icon: const Icon(Icons.event_outlined, size: 18),
-                    label: Text(_validade == null ? 'Validade' : 'Vence ${Formato.data(_validade!)}'),
-                  ),
-                ),
-              ],
-            ],
+          CampoRotulado(
+            rotulo: 'Nota fiscal (opcional)',
+            child: TextField(controller: _doc, decoration: const InputDecoration(hintText: 'Ex.: NF 12345')),
           ),
+          if (item?.controle != ControleItem.quantidade) ...[
+            const SizedBox(height: Espaco.g),
+            CampoRotulado(
+              rotulo: item?.controle == ControleItem.serie ? 'Série (base)' : 'Lote',
+              child: TextField(controller: _lote, decoration: const InputDecoration(hintText: 'Leia na embalagem')),
+            ),
+          ],
+          if (item?.controle == ControleItem.loteValidade) ...[
+            const SizedBox(height: Espaco.g),
+            CampoRotulado(
+              rotulo: 'Validade',
+              child: OutlinedButton.icon(
+                onPressed: () async {
+                  final d = await showDatePicker(context: context, firstDate: hoje, lastDate: DateTime(hoje.year + 5), initialDate: _validade ?? hoje.add(const Duration(days: 180)));
+                  if (d != null) setState(() => _validade = d);
+                },
+                icon: const Icon(Icons.event_outlined, size: 18),
+                label: Text(_validade == null ? 'Escolher data' : 'Vence ${Formato.data(_validade!)}', maxLines: 1, softWrap: false),
+              ),
+            ),
+          ],
         ],
         if (widget.modo == _Modo.saida || widget.modo == _Modo.ajuste) ...[
           const SizedBox(height: Espaco.g),
@@ -366,12 +366,14 @@ class _FormularioState extends ConsumerState<_Formulario> {
               final cfg = ref.watch(configuracaoProvider);
               final opcoes = widget.modo == _Modo.ajuste ? cfg.motivosAjuste : cfg.motivosSaida;
               if (_motivo.text.isEmpty) _motivo.text = opcoes.first;
-              return DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: opcoes.contains(_motivo.text) ? _motivo.text : opcoes.first,
-                decoration: const InputDecoration(labelText: 'Motivo'),
-                items: [for (final m in opcoes) DropdownMenuItem(value: m, child: Text(m))],
-                onChanged: (v) => setState(() => _motivo.text = v ?? _motivo.text),
+              return CampoRotulado(
+                rotulo: 'Motivo',
+                child: DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: opcoes.contains(_motivo.text) ? _motivo.text : opcoes.first,
+                  items: [for (final m in opcoes) DropdownMenuItem(value: m, child: Text(m, maxLines: 1, softWrap: false))],
+                  onChanged: (v) => setState(() => _motivo.text = v ?? _motivo.text),
+                ),
               );
             },
           ),

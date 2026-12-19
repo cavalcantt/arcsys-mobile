@@ -144,9 +144,15 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
           const SizedBox(height: Espaco.xs),
           Text('Olá, ${pendente.nome.split(' ').first}! Troque a senha provisória por uma senha sua (mínimo 6 caracteres).', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Cores.textoSuave)),
           const SizedBox(height: Espaco.m),
-          TextField(controller: _novaSenha, obscureText: true, decoration: const InputDecoration(labelText: 'Nova senha (mínimo 6 caracteres)')),
+          CampoRotulado(
+            rotulo: 'Nova senha',
+            child: TextField(controller: _novaSenha, obscureText: true, decoration: const InputDecoration(hintText: 'Mínimo 6 caracteres')),
+          ),
           const SizedBox(height: Espaco.m),
-          TextField(controller: _repetirSenha, obscureText: true, decoration: const InputDecoration(labelText: 'Repita a nova senha'), onSubmitted: (_) => _salvarNovaSenha()),
+          CampoRotulado(
+            rotulo: 'Repita a nova senha',
+            child: TextField(controller: _repetirSenha, obscureText: true, decoration: const InputDecoration(hintText: 'Digite novamente'), onSubmitted: (_) => _salvarNovaSenha()),
+          ),
           if (_erro != null) Padding(padding: const EdgeInsets.only(top: Espaco.p), child: Text(_erro!, style: const TextStyle(color: Cores.perigo, fontWeight: FontWeight.w600))),
           const SizedBox(height: Espaco.m),
           FilledButton.icon(onPressed: _carregando ? null : _salvarNovaSenha, icon: const Icon(Icons.check_rounded), label: Text(_carregando ? 'Salvando…' : 'Salvar senha e entrar')),
@@ -166,14 +172,20 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          TextField(
-            controller: _email,
-            keyboardType: TextInputType.emailAddress,
-            autofillHints: const [AutofillHints.username],
-            decoration: const InputDecoration(labelText: 'Usuário ou e-mail', hintText: 'ex.: joao.silva'),
+          CampoRotulado(
+            rotulo: 'Usuário ou e-mail',
+            child: TextField(
+              controller: _email,
+              keyboardType: TextInputType.emailAddress,
+              autofillHints: const [AutofillHints.username],
+              decoration: const InputDecoration(hintText: 'ex.: joao.silva'),
+            ),
           ),
           const SizedBox(height: Espaco.m),
-          TextField(controller: _senha, obscureText: true, autofillHints: const [AutofillHints.password], decoration: const InputDecoration(labelText: 'Senha'), onSubmitted: (_) => _entrar()),
+          CampoRotulado(
+            rotulo: 'Senha',
+            child: TextField(controller: _senha, obscureText: true, autofillHints: const [AutofillHints.password], decoration: const InputDecoration(hintText: 'Sua senha'), onSubmitted: (_) => _entrar()),
+          ),
           const SizedBox(height: Espaco.p),
           InkWell(
             borderRadius: BorderRadius.circular(Raio.p),

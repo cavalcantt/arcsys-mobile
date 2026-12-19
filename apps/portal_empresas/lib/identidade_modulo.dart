@@ -33,13 +33,25 @@ class EmblemaModulo extends StatelessWidget {
   Widget build(BuildContext context) => Emblema3D(assetNome: 'modulo_${id.name}.png', iconeFallback: id.iconeAtivo, cor: id.cor, tamanho: tamanho, flutuar: false);
 }
 
+String _nomeCurto(ModuloId id) => switch (id) {
+  ModuloId.almoxarifado => 'Estoque',
+  ModuloId.compras => 'Compras',
+  ModuloId.identificacao => 'Placas',
+  ModuloId.servicos => 'Serviços',
+  ModuloId.frota => 'Frota',
+  ModuloId.patrimonio => 'Patrimônio',
+  ModuloId.equipe => 'Equipe',
+  ModuloId.financeiro => 'Financeiro',
+  _ => id.nomePara(TipoOrganizacao.empresa),
+};
+
 /// Faixa no topo da tela com o módulo atual: emblema, nome e o que ele faz.
 /// Sem borda colorida: o módulo se identifica pelo emblema e pela etiqueta.
 class FaixaModulo extends StatelessWidget {
   const FaixaModulo(this.id, {super.key, this.compacta = false});
   final ModuloId id;
 
-  /// No celular: só o emblema e o nome.
+  /// No celular: só o emblema e o nome curto em uma linha.
   final bool compacta;
 
   @override
@@ -56,9 +68,15 @@ class FaixaModulo extends StatelessWidget {
             EmblemaModulo(id, tamanho: 22),
             const SizedBox(width: 6),
             Flexible(
-              child: Text(
-                nome,
-                style: t.labelLarge?.copyWith(color: Color.lerp(id.cor, Colors.black, .25), fontWeight: FontWeight.w700),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _nomeCurto(id),
+                  maxLines: 1,
+                  softWrap: false,
+                  style: t.labelLarge?.copyWith(color: Color.lerp(id.cor, Colors.black, .25), fontWeight: FontWeight.w700),
+                ),
               ),
             ),
           ],

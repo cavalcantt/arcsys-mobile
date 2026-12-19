@@ -6,6 +6,9 @@ import 'package:nucleo_ui/nucleo_ui.dart';
 import '../dados/providers.dart';
 import '../dados/requisicoes.dart';
 import '../dominio/requisicao.dart';
+import 'retirada_almoxarife.dart';
+
+export 'retirada_almoxarife.dart';
 
 void _aviso(BuildContext context, String t) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t)));
 
@@ -297,82 +300,6 @@ Future<void> abrirRecusaRequisicao(BuildContext context, WidgetRef ref, Requisic
   );
 }
 
-/// Lista de materiais com quantidade, para os pedidos feitos pelo portal.
-class EditorItens extends StatefulWidget {
-  const EditorItens({super.key, required this.itens, required this.aoMudar});
-  final List<ItemRequisicao> itens;
-  final ValueChanged<List<ItemRequisicao>> aoMudar;
-
-  @override
-  State<EditorItens> createState() => _EditorItensState();
-}
-
-class _EditorItensState extends State<EditorItens> {
-  ItemCadastro? _item;
-  final _qtd = TextEditingController(text: '1');
-  var _chave = 0;
-
-  @override
-  Widget build(BuildContext context) => Consumer(
-    builder: (context, ref, _) {
-      final cad = ref.watch(cadastrosProvider);
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Autocomplete<ItemCadastro>(
-                  key: ValueKey(_chave),
-                  displayStringForOption: (i) => i.rotulo,
-                  optionsBuilder: (v) => cad.itens.where((i) => i.ativo && !i.categoria.patrimonial && RegrasCadastro.corresponde(i, v.text)).take(12),
-                  onSelected: (i) => _item = i,
-                  fieldViewBuilder: (context, c, f, _) => TextField(
-                    controller: c,
-                    focusNode: f,
-                    decoration: const InputDecoration(labelText: 'Material (código ou nome)', prefixIcon: Icon(Icons.search_rounded)),
-                  ),
-                ),
-              ),
-              const SizedBox(width: Espaco.m),
-              SizedBox(
-                width: 90,
-                child: TextField(
-                  controller: _qtd,
-                  decoration: const InputDecoration(labelText: 'Qtd.'),
-                ),
-              ),
-              const SizedBox(width: Espaco.m),
-              FilledButton.tonal(
-                onPressed: () {
-                  final q = _num(_qtd.text);
-                  if (_item == null || q == null || q <= 0) return;
-                  widget.aoMudar([...widget.itens, (item: _item!.codigo, quantidade: q)]);
-                  setState(() {
-                    _item = null;
-                    _qtd.text = '1';
-                    _chave++;
-                  });
-                },
-                child: const Text('Pôr'),
-              ),
-            ],
-          ),
-          const SizedBox(height: Espaco.m),
-          Wrap(
-            spacing: Espaco.p,
-            runSpacing: Espaco.p,
-            children: [
-              for (final (n, i) in widget.itens.indexed)
-                InputChip(label: Text('${Formato.quantidade(i.quantidade)} ${cad.item(i.item)?.descricao ?? i.item}'), onDeleted: () => widget.aoMudar([...widget.itens]..removeAt(n))),
-            ],
-          ),
-        ],
-      );
-    },
-  );
-}
-
 /// Filial pede ao central (ou a outra filial).
 Future<void> abrirNovaTransferencia(BuildContext context, WidgetRef ref) async {
   final cad = ref.read(cadastrosProvider);
@@ -391,67 +318,75 @@ Future<void> abrirNovaTransferencia(BuildContext context, WidgetRef ref) async {
       builder: (ctx, set) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: destino,
-            decoration: const InputDecoration(labelText: 'Quem pede (recebe o material)'),
-            items: [for (final l in locais) DropdownMenuItem(value: l.codigo, child: Text(l.nome))],
-            onChanged: (v) => set(() => destino = v ?? destino),
+          CampoRotulado(
+            rotulo: 'Quem pede (destino)',
+            child: DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: destino,
+              items: [for (final l in locais) DropdownMenuItem(value: l.codigo, child: Text(l.nome, maxLines: 1, softWrap: false))],
+              onChanged: (v) => set(() => destino = v ?? destino),
+            ),
           ),
           const SizedBox(height: Espaco.g),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: origem,
-            decoration: const InputDecoration(labelText: 'Pede para (de onde sai)'),
-            items: [for (final l in locais) DropdownMenuItem(value: l.codigo, child: Text(l.nome))],
-            onChanged: (v) => set(() => origem = v ?? origem),
+          CampoRotulado(
+            rotulo: 'Pede para (origem)',
+            child: DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: origem,
+              items: [for (final l in locais) DropdownMenuItem(value: l.codigo, child: Text(l.nome, maxLines: 1, softWrap: false))],
+              onChanged: (v) => set(() => origem = v ?? origem),
+            ),
           ),
-          const SizedBox(height: Espaco.g),
-          // o kit lógico vira os itens dele (vezes quantos kits)
-          Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<String?>(
-                  isExpanded: true,
-                  initialValue: kit,
-                  decoration: const InputDecoration(labelText: 'Mandar um kit (opcional)'),
-                  items: [
-                    const DropdownMenuItem<String?>(value: null, child: Text('Sem kit: item por item')),
-                    for (final k in kits) DropdownMenuItem<String?>(value: k.codigo, child: Text('${k.codigo} · ${k.nome}')),
-                  ],
-                  onChanged: (v) => set(() => kit = v),
-                ),
+          if (kits.isNotEmpty) ...[
+            const SizedBox(height: Espaco.g),
+            CampoRotulado(
+              rotulo: 'Usar um kit (opcional)',
+              child: DropdownButtonFormField<String?>(
+                isExpanded: true,
+                initialValue: kit,
+                items: [
+                  const DropdownMenuItem<String?>(value: null, child: Text('Sem kit: item por item', maxLines: 1, softWrap: false)),
+                  for (final k in kits) DropdownMenuItem<String?>(value: k.codigo, child: Text('${k.codigo} · ${k.nome}', maxLines: 1, softWrap: false)),
+                ],
+                onChanged: (v) => set(() => kit = v),
               ),
-              const SizedBox(width: Espaco.p),
-              SizedBox(
-                width: 70,
-                child: TextField(
-                  controller: vezes,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Quantos'),
-                ),
-              ),
-              const SizedBox(width: Espaco.p),
-              FilledButton.tonal(
-                onPressed: kit == null
-                    ? null
-                    : () {
+            ),
+            if (kit != null) ...[
+              const SizedBox(height: Espaco.m),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  SizedBox(
+                    width: 110,
+                    child: CampoRotulado(
+                      rotulo: 'Quantos kits',
+                      child: TextField(controller: vezes, keyboardType: TextInputType.number, textAlign: TextAlign.center),
+                    ),
+                  ),
+                  const SizedBox(width: Espaco.m),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: () {
                         final k = kits.firstWhere((x) => x.codigo == kit);
                         final n = _num(vezes.text) ?? 0;
                         if (n <= 0) return;
                         set(() => itens = [...itens, for (final l in k.linhas) (item: l.item, quantidade: l.quantidade * n)]);
                       },
-                child: const Text('Pôr'),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Adicionar kit', maxLines: 1, softWrap: false),
+                    ),
+                  ),
+                ],
               ),
             ],
-          ),
+          ],
           const SizedBox(height: Espaco.g),
           EditorItens(itens: itens, aoMudar: (v) => set(() => itens = v)),
         ],
       ),
     ),
     acoes: (ctx) => [
-      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar', maxLines: 1, softWrap: false)),
       FilledButton(
         onPressed: () {
           try {
@@ -462,85 +397,7 @@ Future<void> abrirNovaTransferencia(BuildContext context, WidgetRef ref) async {
             _aviso(context, _erro(e));
           }
         },
-        child: const Text('Pedir'),
-      ),
-    ],
-  );
-}
-
-/// Contingência: o almoxarife registra a retirada e já dá a baixa.
-Future<void> abrirRetiradaAlmoxarife(BuildContext context, WidgetRef ref) async {
-  final cad = ref.read(cadastrosProvider);
-  final grupo = ref.read(empresasGrupoProvider);
-  var local = cad.local(ref.read(configuracaoProvider).localPadrao)?.codigo ?? cad.locaisAtivos.first.codigo;
-  PessoaGrupo? pessoa;
-  final nome = TextEditingController();
-  var empresa = grupo.ativas.first.codigo;
-  var itens = <ItemRequisicao>[];
-  await mostrarModal<void>(
-    context,
-    titulo: 'Retirada pelo almoxarife',
-    subtitulo: 'Quando o crachá ou o tablet não deu certo: a baixa sai na hora',
-    conteudo: (ctx) => StatefulBuilder(
-      builder: (ctx, set) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Autocomplete<PessoaGrupo>(
-            displayStringForOption: (p) => p.nome,
-            optionsBuilder: (v) => grupo.pessoasAtivas.where((p) => p.nome.toLowerCase().contains(v.text.toLowerCase())),
-            onSelected: (p) => set(() {
-              pessoa = p;
-              empresa = p.empresa;
-            }),
-            fieldViewBuilder: (context, c, f, _) => TextField(
-              controller: c,
-              focusNode: f,
-              onChanged: (v) {
-                nome.text = v;
-                if (pessoa != null && v != pessoa!.nome) set(() => pessoa = null);
-              },
-              decoration: InputDecoration(
-                labelText: 'Quem vai levar',
-                helperText: pessoa == null ? 'Não está na lista? Digite o nome completo.' : 'Pessoa cadastrada',
-                prefixIcon: const Icon(Icons.person_search_rounded),
-              ),
-            ),
-          ),
-          const SizedBox(height: Espaco.g),
-          DropdownButtonFormField<String>(
-            key: ValueKey(empresa),
-            isExpanded: true,
-            initialValue: empresa,
-            decoration: const InputDecoration(labelText: 'Empresa (CNPJ)'),
-            items: [for (final e in grupo.ativas) DropdownMenuItem(value: e.codigo, child: Text('${e.nome} · ${e.cnpj}'))],
-            onChanged: (v) => set(() => empresa = v ?? empresa),
-          ),
-          const SizedBox(height: Espaco.g),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: local,
-            decoration: const InputDecoration(labelText: 'Almoxarifado'),
-            items: [for (final l in cad.locaisAtivos) DropdownMenuItem(value: l.codigo, child: Text(l.nome))],
-            onChanged: (v) => set(() => local = v ?? local),
-          ),
-          const SizedBox(height: Espaco.g),
-          EditorItens(itens: itens, aoMudar: (v) => set(() => itens = v)),
-        ],
-      ),
-    ),
-    acoes: (ctx) => [
-      TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-      FilledButton(
-        onPressed: () {
-          try {
-            final r = ref.read(requisicoesEstoqueProvider.notifier).retiradaPeloAlmoxarife(local: local, itens: itens, empresa: empresa, pessoa: pessoa?.codigo, nome: nome.text, motivo: null);
-            Navigator.pop(ctx);
-            _aviso(context, '${r.codigo}: baixa feita e entregue para ${r.solicitante}.');
-          } catch (e) {
-            _aviso(context, _erro(e));
-          }
-        },
-        child: const Text('Dar baixa e entregar'),
+        child: const Text('Pedir', maxLines: 1, softWrap: false),
       ),
     ],
   );

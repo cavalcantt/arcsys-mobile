@@ -1,3 +1,4 @@
+import 'package:cadastros/cadastros.dart';
 import 'package:compras/compras.dart';
 import 'package:equipe/equipe.dart';
 import 'package:estoque/estoque.dart';
@@ -157,18 +158,19 @@ class CascaCelular extends ConsumerWidget {
                       child: Row(
                         children: [
                           MarcaEmpresa(nome: org.nome, logo: org.logo, asset: org.brasao, altura: 38, largura: org.temMarca ? 70 : 38),
-                          const Spacer(),
+                          const SizedBox(width: 8),
                           // quem abre mais de um módulo troca por aqui
-                          Flexible(
-                            flex: 3,
-                            child: GestureDetector(
-                              onTap: meus.length > 1 ? () => _trocarModulo(context, atualMod, meus) : null,
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Flexible(child: FaixaModulo(atualMod, compacta: true)),
-                                  if (meus.length > 1) const Icon(Icons.unfold_more_rounded, size: 18, color: Cores.textoSuave),
-                                ],
+                          Expanded(
+                            child: Center(
+                              child: GestureDetector(
+                                onTap: meus.length > 1 ? () => _trocarModulo(context, atualMod, meus) : null,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(child: FaixaModulo(atualMod, compacta: true)),
+                                    if (meus.length > 1) const Icon(Icons.unfold_more_rounded, size: 18, color: Cores.textoSuave),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
@@ -346,6 +348,7 @@ class CascaCelular extends ConsumerWidget {
                       onPressed: () {
                         Navigator.pop(ctx);
                         ref.read(visaoCelularOverrideProvider.notifier).definir(null);
+                        ref.read(filialAtivaProvider.notifier).definir(null);
                         ref.invalidate(empresaEditadaProvider);
                         if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).desligar();
                         if (ref.read(bancoAtivoProvider)) ref.read(bancoEstoqueProvider).sair();
@@ -367,6 +370,24 @@ class CascaCelular extends ConsumerWidget {
                     Navigator.pop(ctx);
                     context.go('/estoque');
                   },
+                ),
+                const SizedBox(height: Espaco.m),
+              ],
+              if (ref.read(empresasGrupoProvider).pontosApoio.length > 1) ...[
+                CampoRotulado(
+                  rotulo: 'Filial ativa',
+                  child: DropdownButtonFormField<String?>(
+                    isExpanded: true,
+                    initialValue: ref.read(filialAtivaProvider),
+                    items: [
+                      const DropdownMenuItem<String?>(value: null, child: Text('Todas as filiais', maxLines: 1, softWrap: false)),
+                      for (final f in ref.read(empresasGrupoProvider).pontosApoio) DropdownMenuItem<String?>(value: f, child: Text(f, maxLines: 1, softWrap: false)),
+                    ],
+                    onChanged: (v) {
+                      ref.read(filialAtivaProvider.notifier).definir(v);
+                      Navigator.pop(ctx);
+                    },
+                  ),
                 ),
                 const SizedBox(height: Espaco.m),
               ],

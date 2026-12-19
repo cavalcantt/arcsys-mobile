@@ -34,3 +34,13 @@ class VisaoCelularOverrideNotifier extends Notifier<PerfilCelular?> {
 
   void definir(PerfilCelular? v) => state = v;
 }
+
+/// Filial selecionada pela pessoa quando a empresa tem mais de uma filial.
+final filialAtivaProvider = NotifierProvider<FilialAtivaNotifier, String?>(FilialAtivaNotifier.new);
+
+class FilialAtivaNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void definir(String? v) => state = v;
+}

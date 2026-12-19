@@ -23,6 +23,7 @@ Future<void> abrirNoCelular(WidgetTester tester) async {
     ),
   );
   await tester.pumpAndSettle();
+  await tester.ensureVisible(find.text('Guilherme Cardassi'));
   await tester.tap(find.text('Guilherme Cardassi'));
   await tester.pumpAndSettle();
 }

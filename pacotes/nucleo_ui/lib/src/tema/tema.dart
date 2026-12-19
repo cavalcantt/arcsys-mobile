@@ -16,7 +16,7 @@ ThemeData temaPlataforma({Color primaria = Cores.primaria}) {
     labelLarge: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
   );
   final bordaCampo = OutlineInputBorder(
-    borderRadius: BorderRadius.circular(Raio.m),
+    borderRadius: BorderRadius.circular(12),
     borderSide: const BorderSide(color: Cores.borda),
   );
   return ThemeData(
@@ -29,8 +29,10 @@ ThemeData temaPlataforma({Color primaria = Cores.primaria}) {
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: Cores.superficie,
-      isDense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      isDense: false,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      floatingLabelBehavior: FloatingLabelBehavior.auto,
+      labelStyle: const TextStyle(color: Cores.textoSuave, fontSize: 14),
       border: bordaCampo,
       enabledBorder: bordaCampo,
       focusedBorder: bordaCampo.copyWith(borderSide: BorderSide(color: primaria, width: 1.6)),

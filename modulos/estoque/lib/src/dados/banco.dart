@@ -268,7 +268,7 @@ class BancoEstoque {
         ],
         locais: [
           for (final x in locais.where((x) => x['tipo'] != 'transito'))
-            LocalEstoque(codigo: x['sigla'], nome: x['descricao'], tipo: _porNome(TipoLocal.values, x['tipo'], TipoLocal.almoxarifado), corredores: [...(x['corredores'] as List? ?? const []).cast<String>()], niveis: x['niveis'], ativo: x['ativo'], categorias: {for (final c in (x['categorias'] as List? ?? const [])) ?prefixo[c]}),
+            LocalEstoque(codigo: x['sigla'], nome: x['descricao'], tipo: _porNome(TipoLocal.values, x['tipo'], TipoLocal.almoxarifado), corredores: [...(x['corredores'] as List? ?? const []).cast<String>()], niveis: x['niveis'], ativo: x['ativo'], categorias: {for (final c in (x['categorias'] as List? ?? const [])) ?prefixo[c]}, filial: filialNome[x['cod_filial']]),
         ],
         setores: [for (final s in setores) Setor(codigo: '${s['cod_setor']}', nome: s['descricao'], ativo: s['ativo'])],
       ),

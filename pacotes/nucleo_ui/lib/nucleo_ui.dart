@@ -6,6 +6,7 @@ export 'src/ajuda/ajuda.dart';
 export 'src/componentes/abas_pasta.dart';
 export 'src/componentes/acoes_lista.dart';
 export 'src/componentes/caixa_3d.dart';
+export 'src/componentes/campo_rotulado.dart';
 export 'src/componentes/capsula_fluida.dart';
 export 'src/componentes/cartao_acao.dart';
 export 'src/componentes/cartao_item.dart';
