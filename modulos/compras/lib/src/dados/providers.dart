@@ -11,6 +11,7 @@ final requisicoesProvider = NotifierProvider<RequisicoesNotifier, List<Requisica
 class RequisicoesNotifier extends Notifier<List<Requisicao>> {
   @override
   List<Requisicao> build() {
+    if (ref.watch(bancoComprasAtivoProvider)) return const [];
     // quem está no galpão pede pelo app; chega aqui como requisição aberta
     final doGalpao = [
       for (final e in ref.watch(integracaoProvider))

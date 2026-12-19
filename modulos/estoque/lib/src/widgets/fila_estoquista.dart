@@ -11,6 +11,7 @@ import '../dominio/configuracao.dart';
 import '../dominio/motor.dart';
 import '../dominio/requisicao.dart';
 import 'formularios.dart';
+import 'pedir_compra.dart';
 import 'requisicao_acoes.dart';
 
 /// O que já foi contado hoje na contagem rotativa (o resto continua na fila).
@@ -182,9 +183,9 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
           children: [
             for (final (i, a) in [
               (Icons.south_west_rounded, 'Entrada', Cores.sucesso, () => abrirEntrada(context, ref)),
-              (Icons.north_east_rounded, 'Baixa', cor, () => abrirSaida(context, ref)),
-              (Icons.widgets_outlined, 'Kit', Cores.alerta, () => abrirNovaTransferencia(context, ref)),
-              (Icons.back_hand_outlined, 'Sem tablet', Cores.perigo, () => abrirRetiradaAlmoxarife(context, ref)),
+              (Icons.north_east_rounded, 'Saída', cor, () => abrirSaida(context, ref)),
+              (Icons.storefront_outlined, 'Balcão', Cores.alerta, () => abrirRetiradaAlmoxarife(context, ref)),
+              (Icons.shopping_cart_outlined, 'Pedir', Cores.info, () => abrirPedidoDeCompra(context, ref)),
             ].indexed) ...[
               if (i > 0) const SizedBox(width: 10),
               Expanded(
@@ -197,8 +198,7 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
                       const SizedBox(height: 6),
                       Text(
                         a.$2,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
                         style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                       ),
                     ],

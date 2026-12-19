@@ -31,11 +31,14 @@ class _PainelLancamentosState extends ConsumerState<PainelLancamentos> {
     final cad = ref.watch(cadastrosProvider);
     final motor = ref.watch(motorProvider);
     final hoje = ref.watch(hojeProvider);
+    final veValores = podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider));
 
     final doDia = [
       for (final m in motor.movimentos)
         if (m.quando.year == hoje.year && m.quando.month == hoje.month && m.quando.day == hoje.day) m,
     ];
+    final qtdEntrou = doDia.where((m) => m.tipo == TipoMovimento.entrada).length;
+    final qtdSaiu = doDia.where((m) => m.tipo.consome).length;
     final entrou = doDia.where((m) => m.tipo == TipoMovimento.entrada).fold(0.0, (s, m) => s + m.quantidade * (m.custoUnitario ?? motor.custoMedio(m.item)));
     final saiu = doDia.where((m) => m.tipo.consome).fold(0.0, (s, m) => s + m.quantidade * motor.custoMedio(m.item));
 
@@ -54,16 +57,20 @@ class _PainelLancamentosState extends ConsumerState<PainelLancamentos> {
         Text('O que você registra fica no histórico, com seu nome', style: t.bodySmall),
         const SizedBox(height: Espaco.g),
 
-        // o dia em dinheiro: entrou e saiu
+        // o dia em dinheiro (ou quantidade para quem não vê valores)
         IntrinsicHeight(
           child: Row(
             children: [
               Expanded(
-                child: _Numero(icone: Icons.south_west_rounded, cor: Cores.sucesso, rotulo: 'Entrou hoje', valor: Formato.moedaCurta(entrou)),
+                child: veValores
+                    ? _Numero(icone: Icons.south_west_rounded, cor: Cores.sucesso, rotulo: 'Entrou hoje', valor: Formato.moedaCurta(entrou))
+                    : _Numero(icone: Icons.south_west_rounded, cor: Cores.sucesso, rotulo: 'Entradas hoje', valor: '$qtdEntrou'),
               ),
               const SizedBox(width: Espaco.m),
               Expanded(
-                child: _Numero(icone: Icons.north_east_rounded, cor: Cores.inclusao, rotulo: 'Saiu hoje', valor: Formato.moedaCurta(saiu)),
+                child: veValores
+                    ? _Numero(icone: Icons.north_east_rounded, cor: Cores.inclusao, rotulo: 'Saiu hoje', valor: Formato.moedaCurta(saiu))
+                    : _Numero(icone: Icons.north_east_rounded, cor: Cores.inclusao, rotulo: 'Saídas hoje', valor: '$qtdSaiu'),
               ),
             ],
           ),

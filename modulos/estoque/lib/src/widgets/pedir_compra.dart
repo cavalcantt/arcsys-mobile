@@ -32,6 +32,7 @@ Future<void> abrirPedidoDeCompra(BuildContext context, WidgetRef ref, {String? i
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Autocomplete<ItemCadastro>(
+                initialValue: TextEditingValue(text: escolhido?.rotulo ?? ''),
                 displayStringForOption: (i) => i.rotulo,
                 optionsBuilder: (v) => v.text.trim().isEmpty ? const [] : cad.itens.where((i) => i.ativo && RegrasCadastro.corresponde(i, v.text)).take(8),
                 onSelected: (i) => atualizar(() {
@@ -54,11 +55,50 @@ Future<void> abrirPedidoDeCompra(BuildContext context, WidgetRef ref, {String? i
                 Text('Tem ${Formato.quantidade(motor.saldoItem(escolhido!.codigo))} ${escolhido!.unidade} · mínimo ${Formato.quantidade(escolhido!.minimo)}', style: t.bodySmall),
               ],
               const SizedBox(height: Espaco.m),
-              TextField(
-                controller: quantidade,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                onChanged: (_) => atualizar(() {}),
-                decoration: InputDecoration(labelText: 'Quantidade', suffixText: escolhido?.unidade),
+              Builder(
+                builder: (_) {
+                  final passo = (escolhido != null && (cad.unidade(escolhido!.unidade)?.fracionada ?? false)) ? 0.5 : 1.0;
+                  void ajustar(double delta) {
+                    final atual = double.tryParse(quantidade.text.replaceAll(',', '.')) ?? 0;
+                    final prox = (atual + delta).clamp(0.0, 999999.0);
+                    atualizar(() => quantidade.text = Formato.quantidade(prox));
+                  }
+                  final valorAtual = double.tryParse(quantidade.text.replaceAll(',', '.')) ?? 0;
+                  return Row(
+                    children: [
+                      SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: IconButton.filledTonal(
+                          tooltip: 'Menos',
+                          onPressed: valorAtual <= 0 ? null : () => ajustar(-passo),
+                          icon: const Icon(Icons.remove_rounded, size: 22),
+                        ),
+                      ),
+                      const SizedBox(width: Espaco.p),
+                      Expanded(
+                        child: TextField(
+                          controller: quantidade,
+                          textAlign: TextAlign.center,
+                          style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          onChanged: (_) => atualizar(() {}),
+                          decoration: InputDecoration(labelText: 'Quantidade', suffixText: escolhido?.unidade),
+                        ),
+                      ),
+                      const SizedBox(width: Espaco.p),
+                      SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: IconButton.filled(
+                          tooltip: 'Mais',
+                          onPressed: () => ajustar(passo),
+                          icon: const Icon(Icons.add_rounded, size: 22),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: Espaco.m),
               TextField(
@@ -82,13 +122,15 @@ Future<void> abrirPedidoDeCompra(BuildContext context, WidgetRef ref, {String? i
   if (enviar != true || escolhido == null) return;
   final qtd = double.tryParse(quantidade.text.replaceAll(',', '.')) ?? 0;
   final usuario = ref.read(usuarioProvider);
+  final cadAtual = ref.read(cadastrosProvider);
+  final setorCod = cadAtual.setoresAtivos.firstOrNull?.codigo ?? cadAtual.setores.firstOrNull?.codigo ?? '';
   ref
       .read(integracaoProvider.notifier)
       .publicar(
         SolicitacaoCompra(
           quando: DateTime.now(),
           quem: usuario?.nome ?? 'Sistema',
-          setor: ref.read(cadastrosProvider).setores.first.codigo,
+          setor: setorCod,
           itens: [ItemEvento(codigo: escolhido!.codigo, quantidade: qtd, custoUnitario: motor.custoMedio(escolhido!.codigo))],
           motivo: motivo.text.trim().isEmpty ? null : motivo.text.trim(),
           urgente: urgente,

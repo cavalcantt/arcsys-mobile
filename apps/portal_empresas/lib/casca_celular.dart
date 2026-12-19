@@ -7,6 +7,7 @@ import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
 import 'avisos.dart';
+import 'casca_celular_barra.dart';
 import 'catalogo.dart';
 import 'identidade_modulo.dart';
 
@@ -31,34 +32,32 @@ const telasNoCelular = {
   '/placas',
 };
 
-/// Barra de baixo de cada módulo no celular (o estoque monta a dele pelo perfil).
-const _barras = <ModuloId, List<_Destino>>{
+/// Barra de baixo de cada módulo no celular (o estoque e o compras montam a deles pelo perfil).
+const _barras = <ModuloId, List<DestinoBarra>>{
   ModuloId.compras: [
-    _Destino('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/compras/painel'),
-    _Destino('Cotações', Icons.request_quote_outlined, Icons.request_quote_rounded, caminho: '/compras'),
-    _Destino('Pedidos', Icons.local_shipping_outlined, Icons.local_shipping_rounded, caminho: '/compras/pedidos'),
+    DestinoBarra('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/compras/painel'),
+    DestinoBarra('Cotações', Icons.request_quote_outlined, Icons.request_quote_rounded, caminho: '/compras'),
+    DestinoBarra('Pedidos', Icons.local_shipping_outlined, Icons.local_shipping_rounded, caminho: '/compras/pedidos'),
   ],
   ModuloId.patrimonio: [
-    _Destino('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/patrimonio'),
-    _Destino('Conferir', Icons.fact_check_outlined, Icons.fact_check_rounded, caminho: '/patrimonio/inventario'),
-    _Destino('Bens', Icons.chair_outlined, Icons.chair_rounded, caminho: '/patrimonio/bens'),
+    DestinoBarra('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/patrimonio'),
+    DestinoBarra('Conferir', Icons.fact_check_outlined, Icons.fact_check_rounded, caminho: '/patrimonio/inventario'),
+    DestinoBarra('Bens', Icons.chair_outlined, Icons.chair_rounded, caminho: '/patrimonio/bens'),
   ],
   ModuloId.servicos: [
-    _Destino('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/servicos'),
-    _Destino('Ordens', Icons.construction_outlined, Icons.construction_rounded, caminho: '/servicos/ordens'),
+    DestinoBarra('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/servicos'),
+    DestinoBarra('Ordens', Icons.construction_outlined, Icons.construction_rounded, caminho: '/servicos/ordens'),
   ],
   ModuloId.frota: [
-    _Destino('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/frota'),
-    _Destino('Checklist', Icons.fact_check_outlined, Icons.fact_check_rounded, caminho: '/frota/checklist'),
-    _Destino('Veículos', Icons.airport_shuttle_outlined, Icons.airport_shuttle_rounded, caminho: '/frota/veiculos'),
+    DestinoBarra('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/frota'),
+    DestinoBarra('Checklist', Icons.fact_check_outlined, Icons.fact_check_rounded, caminho: '/frota/checklist'),
+    DestinoBarra('Veículos', Icons.airport_shuttle_outlined, Icons.airport_shuttle_rounded, caminho: '/frota/veiculos'),
   ],
-  ModuloId.identificacao: [_Destino('Placas', Icons.nfc_outlined, Icons.nfc_rounded, caminho: '/placas')],
+  ModuloId.identificacao: [DestinoBarra('Placas', Icons.nfc_outlined, Icons.nfc_rounded, caminho: '/placas')],
 };
 
 /// A primeira tela de cada módulo no celular (o seletor de módulos leva para ela).
 const inicioNoCelular = <ModuloId, String>{ModuloId.almoxarifado: '/estoque', ModuloId.compras: '/compras/painel', ModuloId.patrimonio: '/patrimonio', ModuloId.servicos: '/servicos', ModuloId.frota: '/frota', ModuloId.identificacao: '/placas'};
-
-final _sombra = [BoxShadow(color: const Color(0xFF0F172A).withValues(alpha: .12), blurRadius: 28, offset: const Offset(0, 10))];
 
 /// Moldura do celular no estilo dos apps: topo limpo (logo e avisos), a tela,
 /// e embaixo uma barra flutuante em pílula com o botão redondo da IA ao
@@ -87,30 +86,35 @@ class CascaCelular extends ConsumerWidget {
         if (org.contratou(m.id) && (u?.podeAbrir(m.id) ?? false) && inicioNoCelular.containsKey(m.id) && pode(inicioNoCelular[m.id]!)) m.id,
     ];
     final atualMod = moduloDoCaminho(caminho) ?? (meus.isEmpty ? ModuloId.almoxarifado : meus.first);
+    final usarQrNaBarra = atualMod == ModuloId.almoxarifado && operacao && pode('/estoque/leitor');
+    final pendentesSol = atualMod == ModuloId.compras ? ref.watch(requisicoesProvider).where((r) => r.pendenteAnalise).length : 0;
+    final pendentesPed = atualMod == ModuloId.compras
+        ? ref.watch(pedidosProvider).where((p) => !p.cancelado && (p.etapa == EtapaPedido.emitido || p.atrasado(ref.watch(hojeProvider)))).length
+        : 0;
     final destinos = atualMod == ModuloId.compras
-        ? <_Destino>[
-            if (ehGestor && pode('/compras/painel')) const _Destino('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/compras/painel'),
-            if (!ehGestor && pode('/compras/requisicoes')) const _Destino('Solicit.', Icons.playlist_add_outlined, Icons.playlist_add_rounded, caminho: '/compras/requisicoes'),
-            if (pode('/compras')) const _Destino('Cotações', Icons.request_quote_outlined, Icons.request_quote_rounded, caminho: '/compras'),
-            if (pode('/compras/pedidos')) const _Destino('Pedidos', Icons.local_shipping_outlined, Icons.local_shipping_rounded, caminho: '/compras/pedidos'),
-            const _Destino('Mais', Icons.grid_view_outlined, Icons.grid_view_rounded),
+        ? <DestinoBarra>[
+            if (ehGestor && pode('/compras/painel')) const DestinoBarra('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/compras/painel'),
+            if (!ehGestor && pode('/compras/requisicoes')) DestinoBarra('Solicit.', Icons.playlist_add_outlined, Icons.playlist_add_rounded, caminho: '/compras/requisicoes', badge: pendentesSol),
+            if (pode('/compras')) const DestinoBarra('Cotações', Icons.request_quote_outlined, Icons.request_quote_rounded, caminho: '/compras'),
+            if (pode('/compras/pedidos')) DestinoBarra('Pedidos', Icons.local_shipping_outlined, Icons.local_shipping_rounded, caminho: '/compras/pedidos', badge: pendentesPed),
+            const DestinoBarra('Mais', Icons.grid_view_outlined, Icons.grid_view_rounded),
           ]
         : atualMod != ModuloId.almoxarifado && _barras.containsKey(atualMod)
-        ? <_Destino>[
+        ? <DestinoBarra>[
             for (final d in _barras[atualMod]!)
               if (pode(d.caminho!)) d,
-            const _Destino('Mais', Icons.grid_view_outlined, Icons.grid_view_rounded),
+            const DestinoBarra('Mais', Icons.grid_view_outlined, Icons.grid_view_rounded),
           ]
-        : <_Destino>[
-            if (pode('/estoque')) const _Destino('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/estoque'),
+        : <DestinoBarra>[
+            if (pode('/estoque')) const DestinoBarra('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/estoque'),
             if (operacao) ...[
-              if (pode('/estoque/itens')) const _Destino('Materiais', Icons.inventory_2_outlined, Icons.inventory_2_rounded, caminho: '/estoque/itens'),
-              if (pode('/estoque/movimentacoes')) const _Destino('Lançar', Icons.swap_vert_rounded, Icons.swap_vert_rounded, caminho: '/estoque/movimentacoes'),
+              if (pode('/estoque/itens')) const DestinoBarra('Materiais', Icons.inventory_2_outlined, Icons.inventory_2_rounded, caminho: '/estoque/itens'),
+              if (pode('/estoque/movimentacoes')) const DestinoBarra('Lançar', Icons.swap_vert_rounded, Icons.swap_vert_rounded, caminho: '/estoque/movimentacoes'),
             ] else ...[
-              if (pode('/estoque/mapa')) const _Destino('Mapa 3D', Icons.view_in_ar_outlined, Icons.view_in_ar_rounded, caminho: '/estoque/mapa'),
-              if (pode('/estoque/relatorios')) const _Destino('Relatórios', Icons.summarize_outlined, Icons.summarize_rounded, caminho: '/estoque/relatorios'),
+              if (pode('/estoque/mapa')) const DestinoBarra('Mapa 3D', Icons.view_in_ar_outlined, Icons.view_in_ar_rounded, caminho: '/estoque/mapa'),
+              if (pode('/estoque/relatorios')) const DestinoBarra('Relatórios', Icons.summarize_outlined, Icons.summarize_rounded, caminho: '/estoque/relatorios'),
             ],
-            const _Destino('Mais', Icons.grid_view_outlined, Icons.grid_view_rounded),
+            const DestinoBarra('Mais', Icons.grid_view_outlined, Icons.grid_view_rounded),
           ];
     final atual = destinos.indexWhere((d) => d.caminho == caminho);
 
@@ -150,6 +154,18 @@ class CascaCelular extends ConsumerWidget {
                             ),
                           ),
                           const SizedBox(width: 8),
+                          if (usarQrNaBarra) ...[
+                            _Redondo(
+                              child: Builder(
+                                builder: (ctx) => IconButton(
+                                  tooltip: 'Pergunte ao estoque',
+                                  icon: Icon(Icons.auto_awesome_rounded, color: cor),
+                                  onPressed: () => abrirAssistenteEstoque(ctx, ref),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
                           const _Redondo(child: SinoAvisos()),
                         ],
                       ),
@@ -181,10 +197,24 @@ class CascaCelular extends ConsumerWidget {
                 child: Row(
                   children: [
                     Expanded(
-                      child: _Pilula(destinos: destinos, atual: atual, aoTocar: (d) => d.caminho == null ? _abrirMais(context, ref, telas, pode, atualMod, meus) : context.go(d.caminho!)),
+                      child: PilulaBarra(destinos: destinos, atual: atual, aoTocar: (d) => d.caminho == null ? _abrirMais(context, ref, telas, pode, atualMod, meus) : context.go(d.caminho!)),
                     ),
                     const SizedBox(width: 12),
-                    Builder(builder: (ctx) => _BotaoIa(aoTocar: () => abrirAssistenteEstoque(ctx, ref))),
+                    if (usarQrNaBarra)
+                      BotaoFlutuanteCelular(
+                        icone: Icons.qr_code_scanner_rounded,
+                        rotulo: 'Ler QR',
+                        dica: 'Ler QR, código ou placa',
+                        aoTocar: () => context.go('/estoque/leitor'),
+                      )
+                    else
+                      Builder(
+                        builder: (ctx) => BotaoFlutuanteCelular(
+                          icone: Icons.auto_awesome_rounded,
+                          dica: 'Pergunte ao estoque',
+                          aoTocar: () => abrirAssistenteEstoque(ctx, ref),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -333,91 +363,6 @@ class CascaCelular extends ConsumerWidget {
           ],
         );
       },
-    );
-  }
-}
-
-class _Destino {
-  const _Destino(this.rotulo, this.icone, this.iconeAtivo, {this.caminho});
-  final String rotulo;
-  final IconData icone;
-  final IconData iconeAtivo;
-  final String? caminho;
-}
-
-class _Pilula extends StatelessWidget {
-  const _Pilula({required this.destinos, required this.atual, required this.aoTocar});
-  final List<_Destino> destinos;
-  final int atual;
-  final ValueChanged<_Destino> aoTocar;
-
-  @override
-  Widget build(BuildContext context) {
-    final cor = Theme.of(context).colorScheme.primary;
-    return Container(
-      height: 66,
-      padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(32), boxShadow: _sombra),
-      child: Row(
-        children: [
-          for (final (i, d) in destinos.indexed)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: i == atual,
-                label: d.rotulo,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(26),
-                  onTap: () => aoTocar(d),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    decoration: BoxDecoration(color: i == atual ? cor.withValues(alpha: .10) : Colors.transparent, borderRadius: BorderRadius.circular(26)),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(i == atual ? d.iconeAtivo : d.icone, size: 22, color: i == atual ? cor : Cores.textoSuave),
-                        Text(
-                          d.rotulo,
-                          maxLines: 1,
-                          style: TextStyle(fontSize: 11, height: 1.2, fontWeight: i == atual ? FontWeight.w700 : FontWeight.w500, color: i == atual ? cor : Cores.textoSuave),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BotaoIa extends StatelessWidget {
-  const _BotaoIa({required this.aoTocar});
-  final VoidCallback aoTocar;
-
-  @override
-  Widget build(BuildContext context) {
-    final cor = Theme.of(context).colorScheme.primary;
-    return Tooltip(
-      message: 'Pergunte ao estoque',
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color.lerp(cor, Colors.white, .22)!, cor]),
-          boxShadow: [BoxShadow(color: cor.withValues(alpha: .35), blurRadius: 20, offset: const Offset(0, 8))],
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: aoTocar,
-            child: const SizedBox(width: 64, height: 64, child: Icon(Icons.auto_awesome_rounded, color: Colors.white, size: 28)),
-          ),
-        ),
-      ),
     );
   }
 }

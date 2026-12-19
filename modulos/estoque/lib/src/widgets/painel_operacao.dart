@@ -11,6 +11,7 @@ import '../dominio/movimento.dart';
 import 'apoio.dart';
 import 'fila_estoquista.dart';
 import 'formularios.dart';
+import 'pedir_compra.dart';
 
 /// Início de quem opera o galpão: o que está crítico e as transferências.
 /// Nada de dinheiro aqui — valor de estoque é assunto de quem acompanha.
@@ -181,8 +182,8 @@ class _Aviso extends StatelessWidget {
       direita: vencimento
           ? OutlinedButton(onPressed: () => context.go('/estoque/validade'), child: const Text('Ver lotes'))
           : FilledButton.tonal(
-              onPressed: () => abrirEntrada(context, ref, item: alerta.item),
-              child: const Text('Entrada'),
+              onPressed: () => abrirPedidoDeCompra(context, ref, item: alerta.item),
+              child: const Text('Pedir'),
             ),
     );
   }

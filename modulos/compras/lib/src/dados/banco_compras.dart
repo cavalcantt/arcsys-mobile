@@ -43,6 +43,7 @@ class BancoCompras {
   int _pendentes = 0;
   RealtimeChannel? _canal;
   Timer? _espera;
+  ProviderSubscription<List<EventoIntegracao>>? _escutaIntegracao;
 
   bool get ativo => ref.read(bancoComprasAtivoProvider);
   int _real(String codigo) => _codigosReais[codigo] ?? int.parse(codigo.replaceAll(RegExp(r'\D'), ''));
@@ -50,11 +51,34 @@ class BancoCompras {
   Future<void> iniciar(int grupo) async {
     _grupo = grupo;
     ref.read(bancoComprasAtivoProvider.notifier).definir(true);
+    _escutaIntegracao?.close();
+    _escutaIntegracao = ref.listen(integracaoProvider, (antes, depois) {
+      final inicio = antes?.length ?? 0;
+      if (depois.length <= inicio) return;
+      for (final e in depois.sublist(inicio)) {
+        if (e is SolicitacaoCompra) {
+          final r = Requisicao(
+            codigo: 'RQ-APP${e.quando.millisecondsSinceEpoch % 10000}',
+            setor: e.setor,
+            solicitante: e.quem,
+            data: e.quando,
+            itens: [for (final i in e.itens) (item: i.codigo, quantidade: i.quantidade)],
+            urgente: e.urgente,
+            justificativa: e.motivo,
+            origem: OrigemRequisicao.aplicativo,
+          );
+          ref.read(requisicoesProvider.notifier).substituir([r, ...ref.read(requisicoesProvider)]);
+          criarSolicitacao(r);
+        }
+      }
+    });
     await recarregar();
     _ouvir(grupo);
   }
 
   Future<void> desligar() async {
+    _escutaIntegracao?.close();
+    _escutaIntegracao = null;
     await _canal?.unsubscribe();
     _canal = null;
     _espera?.cancel();

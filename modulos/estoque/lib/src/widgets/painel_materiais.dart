@@ -30,6 +30,7 @@ class _PainelMateriaisState extends ConsumerState<PainelMateriais> {
     final motor = ref.watch(motorProvider);
     final hoje = ref.watch(hojeProvider);
     final alertas = ref.watch(alertasProvider);
+    final veValores = podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider));
 
     final porItem = <String, List<AlertaEstoque>>{};
     for (final a in alertas) {
@@ -64,7 +65,9 @@ class _PainelMateriaisState extends ConsumerState<PainelMateriais> {
           child: Row(
             children: [
               Expanded(
-                child: _Numero(icone: Icons.savings_outlined, rotulo: 'Guardado', valor: Formato.moedaCurta(motor.valorTotal)),
+                child: veValores
+                    ? _Numero(icone: Icons.savings_outlined, rotulo: 'Guardado', valor: Formato.moedaCurta(motor.valorTotal))
+                    : _Numero(icone: Icons.inventory_2_outlined, rotulo: 'Materiais', valor: Formato.inteiro(cad.itens.where((i) => i.ativo).length)),
               ),
               const SizedBox(width: Espaco.m),
               Expanded(

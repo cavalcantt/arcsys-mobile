@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
+import '../dados/banco.dart';
 import '../dados/providers.dart';
+import '../dominio/configuracao.dart';
 import '../dominio/motor.dart';
 import 'comprovante.dart';
 import 'pegue_lotes.dart';
@@ -65,9 +67,9 @@ const _avisoLote = 'Este material é controlado por lote: leia o lote e a valida
 
 class _FormularioState extends ConsumerState<_Formulario> {
   late String? _item = widget.itemInicial;
-  String _local = 'ALM';
-  String _destino = 'PRE';
-  String? _setor = 'OPE';
+  String? _local;
+  String? _destino;
+  String? _setor;
   final _qtd = TextEditingController(text: '1');
   final _custo = TextEditingController();
   final _lote = TextEditingController();
@@ -76,6 +78,30 @@ class _FormularioState extends ConsumerState<_Formulario> {
   DateTime? _validade;
   String? _erro;
   String? _aviso;
+
+  ({List<LocalEstoque> locais, List<Setor> setores, String local, String destino, String? setor}) _resolverPadroes(Cadastros cad, ConfiguracaoEstoque cfg) {
+    final locais = cad.locaisAtivos.isNotEmpty ? cad.locaisAtivos : cad.locais;
+    final codLocais = {for (final l in locais) l.codigo};
+    final localPadrao = _local != null && codLocais.contains(_local)
+        ? _local!
+        : (codLocais.contains(cfg.localPadrao) ? cfg.localPadrao : (locais.isNotEmpty ? locais.first.codigo : ''));
+    final destinoPadrao = _destino != null && codLocais.contains(_destino) && _destino != localPadrao
+        ? _destino!
+        : (locais.where((l) => l.codigo != localPadrao).map((l) => l.codigo).firstOrNull ?? localPadrao);
+    final setores = cad.setoresAtivos.isNotEmpty ? cad.setoresAtivos : cad.setores;
+    final codSetores = {for (final s in setores) s.codigo};
+    final setorPadrao = _setor != null && codSetores.contains(_setor) ? _setor : setores.firstOrNull?.codigo;
+    return (locais: locais, setores: setores, local: localPadrao, destino: destinoPadrao, setor: setorPadrao);
+  }
+
+  void _somarQtd(double delta) {
+    final atual = _num(_qtd) ?? 0;
+    final proximo = (atual + delta).clamp(0.0, 999999.0);
+    setState(() {
+      _qtd.text = Formato.quantidade(proximo);
+      _erro = null;
+    });
+  }
 
   @override
   void dispose() {
@@ -120,14 +146,18 @@ class _FormularioState extends ConsumerState<_Formulario> {
     if (item == null) return _falhar('Escolha o item pelo código ou pela descrição.');
     if (q == null || (widget.modo != _Modo.ajuste && q <= 0)) return _falhar('Informe a quantidade.');
     final l = ref.read(acoesEstoqueProvider);
+    final cfg = ref.read(configuracaoProvider);
+    final pad = _resolverPadroes(cad, cfg);
+    final veValores = podeFazer(ref.read(usuarioProvider), PermissaoSistema.verValores, ref.read(permissoesSistemaProvider));
     try {
       switch (widget.modo) {
         case _Modo.entrada:
-          final custo = _num(_custo);
-          if (custo == null) return _falhar('Informe o custo unitário da nota.');
+          final custoInformado = veValores ? _num(_custo) : null;
+          final custoPadrao = ref.read(motorProvider).custoMedio(item.codigo);
+          final custo = custoInformado ?? (custoPadrao > 0 ? custoPadrao : item.custoReferencia);
           l.entrada(
             item: item.codigo,
-            local: _local,
+            local: pad.local,
             quantidade: q,
             custoUnitario: custo,
             lote: _lote.text.trim().isEmpty ? null : _lote.text.trim(),
@@ -136,14 +166,14 @@ class _FormularioState extends ConsumerState<_Formulario> {
           );
           return 'Entrada de ${Formato.quantidade(q)} ${item.unidade} de ${item.descricao}.';
         case _Modo.saida:
-          final ms = l.saida(item: item.codigo, local: _local, quantidade: q, setor: _setor, motivo: _motivo.text.trim().isEmpty ? 'Uso do setor' : _motivo.text.trim());
+          final ms = l.saida(item: item.codigo, local: pad.local, quantidade: q, setor: pad.setor, motivo: _motivo.text.trim().isEmpty ? 'Uso do setor' : _motivo.text.trim());
           final lotes = ms.map((m) => m.lote).whereType<String>().join(', ');
           return 'Saída de ${Formato.quantidade(q)} ${item.unidade}${lotes.isEmpty ? '' : ' (lotes $lotes)'}.';
         case _Modo.transferencia:
-          l.transferir(item: item.codigo, origem: _local, destino: _destino, quantidade: q);
-          return 'Transferido ${Formato.quantidade(q)} ${item.unidade} para ${cad.local(_destino)?.nome}.';
+          l.transferir(item: item.codigo, origem: pad.local, destino: pad.destino, quantidade: q);
+          return 'Transferido ${Formato.quantidade(q)} ${item.unidade} para ${cad.local(pad.destino)?.nome}.';
         case _Modo.ajuste:
-          l.ajustar(item: item.codigo, local: _local, diferenca: q, justificativa: _motivo.text);
+          l.ajustar(item: item.codigo, local: pad.local, diferenca: q, justificativa: _motivo.text);
           return 'Ajuste de ${q > 0 ? '+' : ''}${Formato.quantidade(q)} lançado.';
       }
     } on SaldoInsuficiente catch (e) {
@@ -164,24 +194,29 @@ class _FormularioState extends ConsumerState<_Formulario> {
   @override
   Widget build(BuildContext context) {
     final cad = ref.watch(cadastrosProvider);
+    final cfg = ref.watch(configuracaoProvider);
     final motor = ref.watch(motorProvider);
     final hoje = ref.watch(hojeProvider);
+    final bancoAtivo = ref.watch(bancoAtivoProvider);
+    final veValores = podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider));
+    final pad = _resolverPadroes(cad, cfg);
     final item = _item == null ? null : cad.item(_item!);
     final t = Theme.of(context).textTheme;
     final entrada = widget.modo == _Modo.entrada;
+    final passo = (item != null && (cad.unidade(item.unidade)?.fracionada ?? false)) ? 0.5 : 1.0;
 
     DropdownButtonFormField<String> local(String rotulo, String valor, ValueChanged<String> mudar) => DropdownButtonFormField<String>(
       isExpanded: true,
       initialValue: valor,
       decoration: InputDecoration(labelText: rotulo),
-      items: [for (final l in cad.locais) DropdownMenuItem(value: l.codigo, child: Text(l.rotulo))],
+      items: [for (final l in pad.locais) DropdownMenuItem(value: l.codigo, child: Text(l.rotulo))],
       onChanged: (v) => setState(() => mudar(v ?? valor)),
     );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (entrada) ...[
+        if (entrada && !bancoAtivo) ...[
           OutlinedButton.icon(onPressed: _lerNota, icon: const Icon(Icons.qr_code_scanner_rounded, size: 18), label: const Text('Ler chave da NF-e (preenche sozinho)')),
           const SizedBox(height: Espaco.g),
         ],
@@ -206,23 +241,23 @@ class _FormularioState extends ConsumerState<_Formulario> {
         if (item != null) ...[
           const SizedBox(height: Espaco.p),
           Text(
-            'Saldo em ${cad.local(_local)?.nome}: ${Formato.quantidade(motor.disponivel(item.codigo, _local, hoje: hoje))} ${item.unidade} disponível · ${item.controle.rotulo}',
+            'Saldo em ${cad.local(pad.local)?.nome}: ${Formato.quantidade(motor.disponivel(item.codigo, pad.local, hoje: hoje))} ${item.unidade} disponível · ${item.controle.rotulo}',
             style: t.bodySmall,
           ),
         ],
         const SizedBox(height: Espaco.g),
         Row(
           children: [
-            Expanded(child: local(entrada ? 'Local de entrada' : 'Local de origem', _local, (v) => _local = v)),
-            if (widget.modo == _Modo.transferencia) ...[const SizedBox(width: Espaco.m), Expanded(child: local('Destino', _destino, (v) => _destino = v))],
-            if (widget.modo == _Modo.saida) ...[
+            Expanded(child: local(entrada ? 'Local de entrada' : 'Local de origem', pad.local, (v) => _local = v)),
+            if (widget.modo == _Modo.transferencia) ...[const SizedBox(width: Espaco.m), Expanded(child: local('Destino', pad.destino, (v) => _destino = v))],
+            if (widget.modo == _Modo.saida && pad.setores.isNotEmpty) ...[
               const SizedBox(width: Espaco.m),
               Expanded(
                 child: DropdownButtonFormField<String>(
                   isExpanded: true,
-                  initialValue: _setor,
+                  initialValue: pad.setor,
                   decoration: const InputDecoration(labelText: 'Setor que recebe'),
-                  items: [for (final s in cad.setores) DropdownMenuItem(value: s.codigo, child: Text(s.nome))],
+                  items: [for (final s in pad.setores) DropdownMenuItem(value: s.codigo, child: Text(s.nome))],
                   onChanged: (v) => setState(() => _setor = v),
                 ),
               ),
@@ -230,30 +265,65 @@ class _FormularioState extends ConsumerState<_Formulario> {
           ],
         ),
         const SizedBox(height: Espaco.g),
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _qtd,
-                onChanged: (_) => setState(() {}),
-                keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
-                decoration: InputDecoration(labelText: widget.modo == _Modo.ajuste ? 'Diferença (use - para tirar)' : 'Quantidade', suffixText: item?.unidade),
+        if (widget.modo == _Modo.ajuste)
+          TextField(
+            controller: _qtd,
+            onChanged: (_) => setState(() {}),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+            decoration: InputDecoration(labelText: 'Diferença (use - para tirar)', suffixText: item?.unidade),
+          )
+        else
+          Row(
+            children: [
+              SizedBox(
+                width: 52,
+                height: 52,
+                child: IconButton.filledTonal(
+                  tooltip: 'Menos',
+                  onPressed: (_num(_qtd) ?? 0) <= 0 ? null : () => _somarQtd(-passo),
+                  icon: const Icon(Icons.remove_rounded, size: 26),
+                ),
               ),
-            ),
-            if (entrada) ...[
-              const SizedBox(width: Espaco.m),
+              const SizedBox(width: Espaco.p),
               Expanded(
                 child: TextField(
-                  controller: _custo,
-                  decoration: const InputDecoration(labelText: 'Custo unitário', prefixText: 'R\$ '),
+                  controller: _qtd,
+                  textAlign: TextAlign.center,
+                  style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                  onChanged: (_) => setState(() {}),
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(labelText: 'Quantidade', suffixText: item?.unidade),
+                ),
+              ),
+              const SizedBox(width: Espaco.p),
+              SizedBox(
+                width: 52,
+                height: 52,
+                child: IconButton.filled(
+                  tooltip: 'Mais',
+                  onPressed: () => _somarQtd(passo),
+                  icon: const Icon(Icons.add_rounded, size: 26),
                 ),
               ),
             ],
-          ],
-        ),
+          ),
+        if (entrada && veValores) ...[
+          const SizedBox(height: Espaco.g),
+          TextField(
+            controller: _custo,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Custo unitário (opcional)',
+              prefixText: 'R\$ ',
+              hintText: item == null
+                  ? null
+                  : Formato.decimal(motor.custoMedio(item.codigo) > 0 ? motor.custoMedio(item.codigo) : item.custoReferencia, casas: 2),
+            ),
+          ),
+        ],
         // qual caixa pegar: o lote que vence primeiro (e o vencido que não pode sair)
         if (item != null && (widget.modo == _Modo.saida || widget.modo == _Modo.transferencia))
-          PegueLotes(item: item.codigo, local: _local, quantidade: double.tryParse(_qtd.text.replaceAll(',', '.')) ?? 0),
+          PegueLotes(item: item.codigo, local: pad.local, quantidade: double.tryParse(_qtd.text.replaceAll(',', '.')) ?? 0),
         if (entrada) ...[
           const SizedBox(height: Espaco.g),
           Row(

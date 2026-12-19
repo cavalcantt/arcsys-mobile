@@ -34,6 +34,8 @@ class _Detalhe extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _EtapasCotacao(cotacao: c),
+        const SizedBox(height: Espaco.m),
         Secao(
           titulo: 'O que está sendo cotado',
           subtitulo: '${Formato.plural(c.itens.length, 'item', 'itens')}${c.prazoResposta == null ? '' : ' · responder até ${Formato.data(c.prazoResposta!)}'}',
@@ -122,7 +124,12 @@ class _LinhaProposta extends ConsumerWidget {
             children: [
               Expanded(child: Text(f?.nomeFantasia ?? p.fornecedor, style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w700))),
               const SizedBox(width: Espaco.p),
-              if (c.fechada && vencedor) const Etiqueta('Vencedor', cor: Cores.sucesso) else Etiqueta(selo, cor: cor),
+              if (c.fechada && vencedor)
+                const Etiqueta('Vencedor', cor: Cores.sucesso)
+              else if (!c.fechada && p.respondida && vencedor)
+                const Etiqueta('Melhor preço', cor: Cores.sucesso, icone: Icons.workspace_premium_outlined)
+              else
+                Etiqueta(selo, cor: cor),
             ],
           ),
           Text(
@@ -198,17 +205,20 @@ class MapaComparativo extends ConsumerWidget {
     final venc = c.vencedores();
     final props = c.propostas.where((p) => p.respondida).toList();
     final poucas = !c.temTresPropostas && c.totalVencedor() > RegrasCompra.exigeTresCotacoes;
+    final econ = c.economia();
+    final base = c.totalVencedor() + econ;
+    final pct = econ > 0 && base > 0 ? (econ / base * 100).round() : 0;
 
     return Secao(
       titulo: 'Mapa comparativo',
-      subtitulo: 'Pelo menor preço: ${Formato.moeda(c.totalVencedor())} · economia de ${Formato.moeda(c.economia())}',
+      subtitulo: 'Menor preço: ${Formato.moeda(c.totalVencedor())} · economia de ${Formato.moeda(econ)}${pct > 0 ? ' ($pct%)' : ''}',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (poucas && !c.fechada) ...[
-            const Aviso(
+            Aviso(
               titulo: 'Menos de 3 respostas',
-              texto: 'Acima de R\$ 1.500 o ideal são 3 cotações. Cobre quem ainda não respondeu.',
+              texto: 'Acima de ${Formato.moeda(RegrasCompra.exigeTresCotacoes, casas: 0)} o ideal são 3 cotações. Cobre quem ainda não respondeu.',
               icone: Icons.info_outline_rounded,
               cor: Cores.alerta,
             ),
@@ -222,7 +232,7 @@ class MapaComparativo extends ConsumerWidget {
                 padding: const EdgeInsets.only(bottom: 2),
                 child: Row(
                   children: [
-                    Expanded(child: Text(cad.fornecedor(p.fornecedor)?.nomeFantasia ?? p.fornecedor, style: t.bodySmall)),
+                    Expanded(child: Text('${cad.fornecedor(p.fornecedor)?.nomeFantasia ?? p.fornecedor} · ${p.prazoDias}d', style: t.bodySmall)),
                     const SizedBox(width: Espaco.p),
                     if (p.precos[i.item] == null)
                       Text('não tem', style: t.bodySmall?.copyWith(color: Cores.textoFraco))
@@ -234,6 +244,74 @@ class MapaComparativo extends ConsumerWidget {
                 ),
               ),
             const SizedBox(height: Espaco.m),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Barra visual de 3 etapas: Enviar -> Respostas -> Fechar.
+class _EtapasCotacao extends StatelessWidget {
+  const _EtapasCotacao({required this.cotacao});
+  final Cotacao cotacao;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = cotacao;
+    final enviou = c.propostas.any((p) => p.enviadaEm != null || p.respondida);
+    final respondeu = c.respondidas > 0;
+    final fechou = c.fechada;
+    final etapas = [
+      (rotulo: '1. Enviar', feita: enviou, atual: !enviou && !fechou),
+      (rotulo: '2. Respostas (${c.respondidas}/${c.propostas.length})', feita: respondeu, atual: enviou && !respondeu && !fechou),
+      (rotulo: '3. Fechar', feita: fechou, atual: respondeu && !fechou),
+    ];
+    final cor = Theme.of(context).colorScheme.primary;
+    final t = Theme.of(context).textTheme;
+    return Superficie(
+      padding: const EdgeInsets.symmetric(horizontal: Espaco.m, vertical: Espaco.m),
+      child: Row(
+        children: [
+          for (final (i, e) in etapas.indexed) ...[
+            if (i > 0)
+              Expanded(
+                child: Container(
+                  height: 2,
+                  margin: const EdgeInsets.symmetric(horizontal: 6),
+                  color: etapas[i - 1].feita ? Cores.sucesso : Cores.borda,
+                ),
+              ),
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 26,
+                  height: 26,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: e.feita ? Cores.sucesso : (e.atual ? cor : Cores.fundo),
+                  ),
+                  alignment: Alignment.center,
+                  child: e.feita
+                      ? const Icon(Icons.check_rounded, size: 15, color: Colors.white)
+                      : Text(
+                          '${i + 1}',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: e.atual ? Colors.white : Cores.textoSuave),
+                        ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  e.rotulo,
+                  textAlign: TextAlign.center,
+                  style: t.bodySmall?.copyWith(
+                    fontSize: 11,
+                    fontWeight: e.feita || e.atual ? FontWeight.w700 : FontWeight.w500,
+                    color: e.feita ? Cores.sucesso : (e.atual ? cor : Cores.textoSuave),
+                  ),
+                ),
+              ],
+            ),
           ],
         ],
       ),
