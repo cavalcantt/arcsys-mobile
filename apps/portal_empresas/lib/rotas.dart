@@ -5,22 +5,23 @@ import 'package:identificacao/identificacao.dart';
 import 'package:nucleo/nucleo.dart';
 
 import 'casca.dart';
+import 'casca_celular.dart';
 import 'catalogo.dart';
 import 'entrar_tela.dart';
 import 'identidade_modulo.dart';
 
-/// Rotas do portal das empresas: a tela de entrada e, dentro da casca (menu),
-/// as telas dos módulos que a empresa contratou e a pessoa pode abrir.
+/// Rotas do ArcSys Mobile: a tela de entrada e, dentro da casca de celular,
+/// somente as telas móveis (`telasNoCelular`). O contrato é conferido ao vivo
+/// em cada rota para refletir os módulos reais carregados do Supabase no login.
 final rotasProvider = Provider<GoRouter>((ref) {
-  // read: editar os dados da empresa não pode recriar as rotas (a tela voltaria ao início)
-  final municipio = ref.read(municipioProvider);
   final mudouUsuario = ValueNotifier(0);
   ref.listen(usuarioProvider, (_, _) => mudouUsuario.value++);
   ref.onDispose(mudouUsuario.dispose);
 
   final telas = [
     for (final m in catalogoModulos.values)
-      if (municipio.contratou(m.id)) ...m.todasAsTelas.map((t) => (m.id, t)),
+      for (final t in m.todasAsTelas)
+        if (telasNoCelular.contains(t.caminho)) (m.id, t),
   ];
 
   return GoRouter(
@@ -30,8 +31,9 @@ final rotasProvider = Provider<GoRouter>((ref) {
       final usuario = ref.read(usuarioProvider);
       final naEntrada = estado.matchedLocation == '/entrar';
       if (usuario == null) {
-        // quem leu a placa sem estar logado volta para ela depois de entrar
-        if (!naEntrada && estado.uri.path.startsWith('/i/')) Future.microtask(() => ref.read(destinoAposEntrarProvider.notifier).guardar(estado.uri.toString()));
+        if (!naEntrada && estado.uri.path.startsWith('/i/')) {
+          Future.microtask(() => ref.read(destinoAposEntrarProvider.notifier).guardar(estado.uri.toString()));
+        }
         return naEntrada ? null : '/entrar';
       }
       if (naEntrada) {
@@ -40,19 +42,18 @@ final rotasProvider = Provider<GoRouter>((ref) {
           Future.microtask(() => ref.read(destinoAposEntrarProvider.notifier).guardar(null));
           return destino;
         }
-        return _primeiraTela(usuario, municipio) ?? '/sem-acesso';
+        return _primeiraTela(ref, usuario, ref.read(organizacaoProvider)) ?? '/sem-acesso';
       }
       return null;
     },
-    // caminho de um módulo fora do contrato (ex.: Compras) não tem rota: avisa
     errorBuilder: (context, estado) {
+      final org = ref.read(organizacaoProvider);
       final modulo = moduloDoCaminho(estado.uri.path);
-      return modulo != null && !municipio.contratou(modulo) ? const _ModuloNaoLiberado() : const _SemAcesso();
+      return modulo != null && !org.contratou(modulo) ? const _ModuloNaoLiberado() : const _SemAcesso();
     },
     routes: [
       GoRoute(path: '/entrar', builder: (_, _) => const EntrarTela()),
       GoRoute(path: '/sem-acesso', builder: (_, _) => const _SemAcesso()),
-      // link gravado na placa (NFC e QR)
       GoRoute(
         path: '/i/:codigo',
         builder: (_, estado) => ResolverPlacaTela(codigo: estado.pathParameters['codigo'] ?? ''),
@@ -66,7 +67,12 @@ final rotasProvider = Provider<GoRouter>((ref) {
               redirect: (context, _) {
                 final u = ref.read(usuarioProvider);
                 if (u == null) return '/entrar';
-                return u.podeAbrir(modulo) && u.podeVer(tela) ? null : '/sem-acesso';
+                final org = ref.read(organizacaoProvider);
+                if (!org.contratou(modulo) || !u.podeAbrir(modulo) || !u.podeVer(tela)) {
+                  final alt = _primeiraTela(ref, u, org);
+                  return alt != null && alt != tela.caminho ? alt : '/sem-acesso';
+                }
+                return null;
               },
               pageBuilder: (context, _) {
                 final semAnim = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -94,11 +100,18 @@ final rotasProvider = Provider<GoRouter>((ref) {
   );
 });
 
-String? _primeiraTela(Usuario u, Municipio m) {
-  for (final mod in catalogoModulos.values) {
-    if (!m.contratou(mod.id) || !u.podeAbrir(mod.id)) continue;
-    for (final tela in mod.todasAsTelas) {
-      if (u.podeVer(tela)) return tela.caminho;
+String? _primeiraTela(Ref ref, Usuario u, Municipio m) {
+  final perms = ref.read(permissoesSistemaProvider);
+  final ehGestor = podeFazer(u, PermissaoSistema.verBI, perms);
+  for (final id in inicioNoCelular.keys) {
+    if (!m.contratou(id) || !u.podeAbrir(id)) continue;
+    final mod = catalogoModulos[id];
+    if (mod == null) continue;
+    final preferida = id == ModuloId.compras && !ehGestor ? '/compras/requisicoes' : inicioNoCelular[id]!;
+    final telaPref = mod.todasAsTelas.where((t) => t.caminho == preferida).firstOrNull;
+    if (telaPref != null && u.podeVer(telaPref)) return telaPref.caminho;
+    for (final t in mod.todasAsTelas) {
+      if (telasNoCelular.contains(t.caminho) && u.podeVer(t)) return t.caminho;
     }
   }
   return null;
@@ -123,5 +136,12 @@ class _SemAcesso extends StatelessWidget {
   const _SemAcesso();
 
   @override
-  Widget build(BuildContext context) => const Scaffold(body: Center(child: Text('Seu cargo não tem acesso a esta tela. Fale com o administrador do sistema.')));
+  Widget build(BuildContext context) => const Scaffold(
+    body: Center(
+      child: Padding(
+        padding: EdgeInsets.all(24),
+        child: Text('Você não tem acesso a esta tela no aplicativo. Fale com o administrador.', textAlign: TextAlign.center),
+      ),
+    ),
+  );
 }

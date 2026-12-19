@@ -1,5 +1,5 @@
-import 'package:estoque/estoque.dart';
 import 'package:equipe/equipe.dart';
+import 'package:estoque/estoque.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -49,13 +49,39 @@ class PortalEmpresasApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final org = ref.watch(organizacaoProvider);
     return MaterialApp.router(
-      title: '${org.nome} · Gestão',
+      title: 'ArcSys Mobile · ${org.nome}',
       debugShowCheckedModeBanner: false,
       theme: temaPlataforma(primaria: org.corPrincipal),
       routerConfig: ref.watch(rotasProvider),
       locale: const Locale('pt', 'BR'),
       supportedLocales: const [Locale('pt', 'BR')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      builder: (context, child) {
+        final app = child ?? const SizedBox.shrink();
+        final mq = MediaQuery.of(context);
+        if (mq.size.width <= 480) return app;
+        const larguraCelular = 430.0;
+        final altura = (mq.size.height - 24).clamp(520.0, 960.0);
+        return ColoredBox(
+          color: const Color(0xFFE9EEF5),
+          child: Center(
+            child: Container(
+              width: larguraCelular,
+              height: altura,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: Cores.fundo,
+                borderRadius: BorderRadius.circular(28),
+                boxShadow: [BoxShadow(color: const Color(0xFF0F172A).withValues(alpha: .16), blurRadius: 40, offset: const Offset(0, 16))],
+              ),
+              child: MediaQuery(
+                data: mq.copyWith(size: Size(larguraCelular, altura)),
+                child: app,
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

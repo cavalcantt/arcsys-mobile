@@ -1,8 +1,8 @@
 {
     "id": "/",
-    "name": "Cardassi",
-    "short_name": "Cardassi",
-    "description": "App da Cardassi: estoque, compras, ordens de serviço, frota e patrimônio. Cada pessoa vê o que o cargo dela libera.",
+    "name": "ArcSys Mobile",
+    "short_name": "ArcSys Mobile",
+    "description": "ArcSys Mobile: operação de estoque, compras e leitura de placas QR e NFC no celular.",
     "start_url": "/",
     "scope": "/",
     "display": "standalone",

@@ -15,6 +15,7 @@ import 'identidade_modulo.dart';
 /// equipe e acessos, grades) ficam no computador; o link direto ainda abre.
 const telasNoCelular = {
   '/estoque',
+  '/estoque/operacao',
   '/estoque/mapa',
   '/estoque/atendimentos',
   '/estoque/leitor',

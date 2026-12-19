@@ -9,7 +9,8 @@
           "portal-municipal"
         ],
         "empresas": [
-          "portal-empresas"
+          "portal-empresas",
+          "arcsys-mobile"
         ],
         "apresentacao": [
           "cardassi-estoque"
