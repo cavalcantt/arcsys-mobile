@@ -51,6 +51,7 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
   final _repetirSenha = TextEditingController();
   SessaoBanco? _sessaoPendente;
   var _manterConectado = true;
+  var _retomando = false;
   var _carregando = false;
   String? _erro;
 
@@ -67,6 +68,7 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
       });
     });
     if (Uri.base.queryParameters.containsKey('demo')) return;
+    if (temSessaoSalvaNoBanco()) _retomando = true;
     Future.microtask(() async {
       try {
         final f = await ref.read(bancoEstoqueProvider).retomar();
@@ -78,6 +80,8 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
         }
       } catch (e) {
         if (mounted) setState(() => _erro = e is StateError ? e.message : '$e');
+      } finally {
+        if (mounted) setState(() => _retomando = false);
       }
     });
   }
@@ -135,6 +139,19 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
 
   @override
   Widget build(BuildContext context) {
+    if (_retomando) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: Espaco.gg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: Espaco.m),
+            Text('Abrindo sua conta…', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Cores.textoSuave, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      );
+    }
     final pendente = _sessaoPendente;
     if (pendente != null) {
       return Column(

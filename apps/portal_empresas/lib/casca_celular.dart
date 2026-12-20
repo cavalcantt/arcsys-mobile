@@ -11,6 +11,7 @@ import 'package:nucleo_ui/nucleo_ui.dart';
 import 'avisos.dart';
 import 'casca_celular_barra.dart';
 import 'catalogo.dart';
+import 'demonstracao_modulo.dart';
 import 'identidade_modulo.dart';
 
 /// Telas que abrem no celular. As outras (cadastros, configurações, kits,
@@ -163,12 +164,12 @@ class CascaCelular extends ConsumerWidget {
                           Expanded(
                             child: Center(
                               child: GestureDetector(
-                                onTap: meus.length > 1 ? () => _trocarModulo(context, atualMod, meus) : null,
+                                onTap: () => mostrarSeletorModulos(context, atual: atualMod, meus: meus, contratados: org.modulosContratados, ehGestor: ehGestor),
                                 child: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Flexible(child: FaixaModulo(atualMod, compacta: true)),
-                                    if (meus.length > 1) const Icon(Icons.unfold_more_rounded, size: 18, color: Cores.textoSuave),
+                                    const Icon(Icons.unfold_more_rounded, size: 18, color: Cores.textoSuave),
                                   ],
                                 ),
                               ),
@@ -246,45 +247,6 @@ class CascaCelular extends ConsumerWidget {
       ),
     );
   }
-
-  /// Troca de módulo: os que a pessoa abre, cada um com a cor e o emblema dele.
-  void _trocarModulo(BuildContext context, ModuloId atual, List<ModuloId> meus) => mostrarModal<void>(
-    context,
-    titulo: 'Trocar de módulo',
-    subtitulo: 'Os módulos que você abre neste celular.',
-    conteudo: (ctx) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final m in meus)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: CartaoCelular(
-              cor: m == atual ? Color.lerp(Colors.white, m.cor, .08) : null,
-              aoTocar: () {
-                Navigator.pop(ctx);
-                context.go(inicioNoCelular[m]!);
-              },
-              child: Row(
-                children: [
-                  EmblemaModulo(m, tamanho: 40),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(m.nomePara(TipoOrganizacao.empresa), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                        Text(m.descricao, style: Theme.of(ctx).textTheme.bodySmall),
-                      ],
-                    ),
-                  ),
-                  if (m == atual) Icon(Icons.check_circle_rounded, color: m.cor) else const Icon(Icons.chevron_right_rounded, color: Cores.textoFraco),
-                ],
-              ),
-            ),
-          ),
-      ],
-    ),
-  );
 
   /// "Mais": o pouco que não entra na barra, os outros módulos e quem está usando o app.
   void _abrirMais(BuildContext context, WidgetRef ref, Map<String, TelaModulo> telas, bool Function(String) pode, ModuloId atualMod, List<ModuloId> meus) {

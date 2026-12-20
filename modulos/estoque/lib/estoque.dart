@@ -26,7 +26,7 @@ import 'src/telas/requisicoes_estoque_tela.dart';
 import 'src/telas/validade_tela.dart';
 
 export 'src/dados/banco.dart' show iniciarSupabase, bancoEstoqueProvider, bancoAtivoProvider, BancoEstoque, SessaoBanco;
-export 'src/dados/banco_sessao.dart' show lerManterConectado, lerUltimoUsuario, salvarPreferenciaLogin;
+export 'src/dados/banco_sessao.dart' show lerManterConectado, lerUltimoUsuario, salvarPreferenciaLogin, temSessaoSalvaNoBanco;
 export 'src/dados/consulta_produto.dart' show ConsultaProduto, consultaProdutoProvider, FalhaLeitura;
 export 'src/dados/providers.dart'
     show motorProvider, alertasProvider, atendimentosProvider, kitsProvider, lancamentosProvider, acoesEstoqueProvider, EstoqueAcoes, configuracaoProvider, enderecosProvider;

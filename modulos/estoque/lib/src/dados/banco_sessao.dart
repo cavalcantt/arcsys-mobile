@@ -42,6 +42,14 @@ Future<void> limparSessaoTemporariaSePreciso(SupabaseClient sb) async {
   }
 }
 
+bool temSessaoSalvaNoBanco() {
+  try {
+    return Supabase.instance.client.auth.currentSession != null;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Dados da sessão carregados no login (contrato, permissões e exceções reais do banco).
 typedef SessaoBanco = ({
   String nome,
