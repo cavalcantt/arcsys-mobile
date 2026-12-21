@@ -37,6 +37,21 @@ Usuario usuarioDoBanco(WidgetRef ref, SessaoBanco f) {
   );
 }
 
+String _mensagemErroLogin(Object e) {
+  if (e is StateError) return e.message;
+  final texto = '$e';
+  final baixo = texto.toLowerCase();
+  if (baixo.contains('invalid login credentials')) return 'Usuário ou senha inválidos.';
+  if (baixo.contains('refresh_token') || baixo.contains('refresh token') || baixo.contains('session')) {
+    return 'Sua sessão expirou. Entre novamente.';
+  }
+  if (baixo.contains('email not confirmed')) return 'E-mail ainda não confirmado.';
+  if (baixo.contains('network') || baixo.contains('socketexception') || baixo.contains('failed to fetch')) {
+    return 'Sem conexão com a internet. Verifique e tente novamente.';
+  }
+  return 'Não foi possível concluir o acesso. Tente novamente.';
+}
+
 /// Login com e-mail e senha (banco da plataforma). Com login salvo, entra direto.
 class _EntrarComSenha extends ConsumerStatefulWidget {
   const _EntrarComSenha();
@@ -79,7 +94,9 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
           ref.read(usuarioProvider.notifier).entrar(usuarioDoBanco(ref, f));
         }
       } catch (e) {
-        if (mounted) setState(() => _erro = e is StateError ? e.message : '$e');
+        final texto = '$e'.toLowerCase();
+        final expirou = texto.contains('refresh_token') || texto.contains('refresh token') || texto.contains('session');
+        if (mounted) setState(() => _erro = expirou ? null : _mensagemErroLogin(e));
       } finally {
         if (mounted) setState(() => _retomando = false);
       }
@@ -109,7 +126,7 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
         ref.read(usuarioProvider.notifier).entrar(usuarioDoBanco(ref, f));
       }
     } catch (e) {
-      if (mounted) setState(() => _erro = e is StateError ? e.message : '$e');
+      if (mounted) setState(() => _erro = _mensagemErroLogin(e));
     } finally {
       if (mounted) setState(() => _carregando = false);
     }
@@ -131,7 +148,7 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
         ref.read(usuarioProvider.notifier).entrar(usuarioDoBanco(ref, pendente));
       }
     } catch (e) {
-      if (mounted) setState(() => _erro = e is StateError ? e.message : '$e');
+      if (mounted) setState(() => _erro = _mensagemErroLogin(e));
     } finally {
       if (mounted) setState(() => _carregando = false);
     }
@@ -261,7 +278,6 @@ class EntrarTela extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (org.temMarca) ...[MarcaEmpresa(nome: org.nome, logo: org.logo, asset: org.brasao, altura: 64, largura: 150), const SizedBox(height: Espaco.g)],
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -269,14 +285,14 @@ class EntrarTela extends ConsumerWidget {
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  org.cidadeUf,
+                  'Acesso corporativo',
                   style: t.bodySmall?.copyWith(fontWeight: FontWeight.w700, color: cor),
                 ),
               ),
             ],
           ),
           const SizedBox(height: Espaco.p),
-          Text(org.nome, style: t.headlineSmall),
+          Text('ArcSys Mobile', style: t.headlineSmall),
           Text('Gestão de estoque, compras, pessoas e financeiro', style: t.bodyMedium?.copyWith(color: Cores.textoSuave)),
           const SizedBox(height: Espaco.gg),
           const _EntrarComSenha(),
