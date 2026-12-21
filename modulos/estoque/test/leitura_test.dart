@@ -4,6 +4,9 @@ import 'package:cadastros/cadastros.dart';
 import 'package:estoque/src/dados/consulta_produto.dart';
 import 'package:estoque/src/dados/providers.dart';
 import 'package:estoque/src/dominio/leitura.dart';
+import 'package:estoque/src/dominio/lote_lido.dart';
+import 'package:estoque/src/dominio/motor.dart';
+import 'package:estoque/src/dominio/movimento.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -34,6 +37,31 @@ void main() {
     expect(p.codigo, 'EST-0002');
     expect((Leitura.interpretar('29', cad) as ItemEncontrado).item.codigo, '29');
     expect(Leitura.interpretar('99999', cad), isA<CodigoDesconhecido>());
+  });
+
+  test('etiqueta de lote do portal e número com zeros', () {
+    final l = Leitura.interpretar(Leitura.qrLote('29', 'L2612/A'), cad) as ItemEncontrado;
+    expect((l.item.codigo, l.lote), ('29', 'L2612/A'));
+    expect((Leitura.interpretar('000029', cad) as ItemEncontrado).item.codigo, '29');
+    expect((Leitura.interpretar('ITEM:000029', cad) as ItemEncontrado).lote, isNull);
+    expect(Leitura.interpretar('LOTE:99999:X', cad), isA<CodigoDesconhecido>());
+    expect(Leitura.interpretar('000000', cad), isA<CodigoDesconhecido>());
+  });
+
+  test('lote lido: certo, outro vence antes, vencido e sem saldo', () {
+    final hoje = DateTime(2026, 12, 21);
+    var n = 0;
+    Movimento entrada(String lote, DateTime validade, String local) =>
+        Movimento(id: '${n++}', tipo: TipoMovimento.entrada, item: '29', quantidade: 5, quando: DateTime(2026, 12, 1), quem: 'Ana', destino: local, lote: lote, validade: validade);
+    final motor = MotorEstoque([entrada('A', DateTime(2027, 1, 10), 'ALM'), entrada('B', DateTime(2027, 6, 1), 'ALM'), entrada('V', DateTime(2026, 12, 1), 'ALM'), entrada('P', DateTime(2027, 2, 1), 'PRE')], cad);
+    ({String texto, bool certo}) ler(String lote) => conferirLoteLido(motor, item: '29', local: 'ALM', lote: lote, hoje: hoje);
+    expect(ler('a').certo, isTrue);
+    expect(ler('B').texto, contains('o lote A vence antes'));
+    expect(ler('V').texto, contains('não use'));
+    expect(ler('P').texto, contains('não tem saldo neste local'));
+    expect(localDoLote(motor, '29', 'P', 'ALM'), 'PRE');
+    expect(localDoLote(motor, '29', 'A', 'ALM'), 'ALM');
+    expect(localDoLote(motor, '29', 'X', 'ALM'), isNull);
   });
 
   test('dígito verificador do EAN', () {

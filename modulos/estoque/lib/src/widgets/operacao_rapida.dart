@@ -7,8 +7,10 @@ import 'package:nucleo_ui/nucleo_ui.dart';
 import '../dados/providers.dart';
 import '../dominio/enderecos.dart';
 import '../dominio/filtro_da_placa.dart';
+import '../dominio/lote_lido.dart';
 import '../dominio/motor.dart';
 import 'apoio.dart';
+import 'aviso_do_lote_lido.dart';
 import 'formularios.dart';
 import 'pegue_lotes.dart';
 
@@ -44,6 +46,7 @@ Future<RespostaPlaca?> abrirOperacaoRapida(
   required String? item,
   required String? Function(OperacaoRapida op) confirmar,
   FiltroDaPlaca? filtro,
+  String? lote,
 }) {
   final cad = ref.read(cadastrosProvider);
   final daPrateleira = ref.read(enderecosProvider).itemEm(local, endereco);
@@ -116,6 +119,7 @@ Future<RespostaPlaca?> abrirOperacaoRapida(
                     erro = null;
                   }),
                 ),
+                if (!ehEntrada && lote != null && i.codigo == item) AvisoDoLoteLido(item: i.codigo, local: local, lote: lote),
                 if (!ehEntrada) PegueLotes(item: i.codigo, local: local, quantidade: qtd, compacto: true),
                 const SizedBox(height: Espaco.m),
                 Text.rich(
@@ -188,14 +192,16 @@ Future<RespostaPlaca?> abrirOperacaoRapida(
 /// Leu o código de um item no celular: abre o mesmo pop-up da placa, já no
 /// local padrão (e na prateleira do item, se ele tiver), lança e mostra o
 /// "deu certo".
-Future<void> lancarItemRapido(BuildContext context, WidgetRef ref, String item, {bool entrada = false}) async {
+Future<void> lancarItemRapido(BuildContext context, WidgetRef ref, String item, {bool entrada = false, String? lote}) async {
   final cad = ref.read(cadastrosProvider);
   final config = ref.read(configuracaoProvider);
   // a posição do local padrão primeiro: o mesmo item pode estar endereçado
   // em mais de um local, e quem lança do celular está no padrão
   final onde = ref.read(enderecosProvider).melhorPara(item, config.localPadrao);
-  final local = onde?.local ?? config.localPadrao;
-  final endereco = onde?.endereco;
+  // leu a etiqueta de um lote: vale o local onde aquele lote está
+  final doLote = lote == null ? null : localDoLote(ref.read(motorProvider), item, lote, onde?.local ?? config.localPadrao);
+  final local = doLote ?? onde?.local ?? config.localPadrao;
+  final endereco = onde?.local == local ? onde?.endereco : null;
   final r = await abrirOperacaoRapida(
     context,
     ref,
@@ -203,6 +209,7 @@ Future<void> lancarItemRapido(BuildContext context, WidgetRef ref, String item, 
     local: local,
     endereco: endereco,
     item: item,
+    lote: lote,
     confirmar: (op) {
       final a = ref.read(acoesEstoqueProvider);
       try {

@@ -102,7 +102,7 @@ class _LeitorTelaState extends ConsumerState<LeitorTela> {
     final celular = MediaQuery.sizeOf(context).width < Quebra.celular;
     // celular: leu um item, abre o pop-up para confirmar a quantidade
     if (r is ItemEncontrado && celular) {
-      lancarItemRapido(context, ref, r.item.codigo);
+      lancarItemRapido(context, ref, r.item.codigo, lote: r.lote);
       return;
     }
     if (r is ProdutoNovo) {
@@ -294,7 +294,7 @@ class _LeitorTelaState extends ConsumerState<LeitorTela> {
       return CartaoItem(
         inicio: const Icon(Icons.check_circle_rounded, color: Cores.sucesso, size: 32),
         titulo: i.rotulo,
-        subtitulo: '${i.categoria.nome} · dá para usar ${Formato.quantidade(motor.disponivelItem(i.codigo, hoje: ref.watch(hojeProvider)))} ${i.unidade}',
+        subtitulo: '${r.lote == null ? '' : 'Lote ${r.lote} · '}${i.categoria.nome} · dá para usar ${Formato.quantidade(motor.disponivelItem(i.codigo, hoje: ref.watch(hojeProvider)))} ${i.unidade}',
         direita: Wrap(
           spacing: Espaco.p,
           runSpacing: Espaco.p,

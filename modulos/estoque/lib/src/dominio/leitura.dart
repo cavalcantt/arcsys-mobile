@@ -73,8 +73,11 @@ sealed class ResultadoCodigo {
 
 /// Item já cadastrado (QR do sistema ou código de barras conhecido).
 class ItemEncontrado extends ResultadoCodigo {
-  const ItemEncontrado(super.bruto, this.item);
+  const ItemEncontrado(super.bruto, this.item, {this.lote});
   final ItemCadastro item;
+
+  /// Só na etiqueta de lote: o lote que está na caixa lida.
+  final String? lote;
 }
 
 /// Etiqueta de prateleira (local e endereço).
@@ -108,6 +111,13 @@ abstract final class Leitura {
   /// Conteúdo do QR da etiqueta da prateleira.
   static String qrEndereco(String local, String endereco) => 'END:$local:$endereco';
 
+  /// Conteúdo do QR da etiqueta do lote (impressa no portal web).
+  static String qrLote(String item, String lote) => 'LOTE:$item:$lote';
+
+  /// O item pelo número, com ou sem os zeros que o portal mostra (000125 = 125).
+  static ItemCadastro? _acharItem(Cadastros cad, String codigo) =>
+      cad.item(codigo) ?? cad.item(codigo.toUpperCase()) ?? (RegExp(r'^\d+$').hasMatch(codigo) ? cad.item(codigo.replaceFirst(RegExp(r'^0+(?=\d)'), '')) : null);
+
   /// Confere o dígito verificador de EAN-8, UPC-A, EAN-13 e GTIN-14.
   static bool gtinValido(String c) {
     if (!RegExp(r'^(\d{8}|\d{12}|\d{13}|\d{14})$').hasMatch(c)) return false;
@@ -124,10 +134,15 @@ abstract final class Leitura {
     final c = bruto.trim();
     final placa = RegExp(r'/i/([A-Za-z0-9-]+)/?$').firstMatch(c);
     if (placa != null) return PlacaLida(c, placa.group(1)!.toUpperCase());
-    final item = RegExp(r'^ITEM:(\d+)$', caseSensitive: false).firstMatch(c);
+    final item = RegExp(r'^ITEM:([A-Za-z0-9_-]+)$', caseSensitive: false).firstMatch(c);
     if (item != null) {
-      final i = cad.item(item.group(1)!);
+      final i = _acharItem(cad, item.group(1)!);
       return i == null ? CodigoDesconhecido(c) : ItemEncontrado(c, i);
+    }
+    final lote = RegExp(r'^LOTE:([A-Za-z0-9_-]+):(.+)$', caseSensitive: false).firstMatch(c);
+    if (lote != null) {
+      final i = _acharItem(cad, lote.group(1)!);
+      return i == null ? CodigoDesconhecido(c) : ItemEncontrado(c, i, lote: lote.group(2)!.trim());
     }
     final end = RegExp(r'^END:([A-Z0-9]+):([A-Z]-\d+)$', caseSensitive: false).firstMatch(c);
     if (end != null) return EnderecoEncontrado(c, end.group(1)!.toUpperCase(), end.group(2)!.toUpperCase());
@@ -138,7 +153,7 @@ abstract final class Leitura {
     final soPlaca = RegExp(r'^([A-Za-z]{2,5}-\d{2,})$').firstMatch(c);
     if (soPlaca != null) return PlacaLida(c, soPlaca.group(1)!.toUpperCase());
     if (RegExp(r'^\d{1,6}$').hasMatch(c)) {
-      final i = cad.item(c);
+      final i = _acharItem(cad, c);
       if (i != null) return ItemEncontrado(c, i);
     }
     if (gtinValido(c)) return ProdutoNovo(c, c);
