@@ -58,7 +58,7 @@ void main() {
 
   test('mensagem da cotação inclui o link público quando informado', () {
     final link = MensagemWhatsApp.linkPublicoCotacao('ABC12345');
-    expect(link, 'https://cardassi-orcamento.web.app/c/ABC12345');
+    expect(link, 'https://arcsys-orcamento.web.app/c/ABC12345');
     final m = MensagemWhatsApp.cotacao(
       empresa: 'Cardassi',
       codigo: 'COT-031',

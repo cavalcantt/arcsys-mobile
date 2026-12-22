@@ -19,7 +19,7 @@ abstract final class MensagemWhatsApp {
   static String _q(double q) => q == q.roundToDouble() ? q.toStringAsFixed(0) : q.toStringAsFixed(1).replaceAll('.', ',');
 
   /// Endereço público onde o fornecedor responde a cotação sem login.
-  static String linkPublicoCotacao(String codigoDeAcesso) => 'https://cardassi-orcamento.web.app/c/$codigoDeAcesso';
+  static String linkPublicoCotacao(String codigoDeAcesso) => 'https://arcsys-orcamento.web.app/c/$codigoDeAcesso';
 
   /// Pedido de cotação: a lista dos itens e o que precisamos saber.
   static String cotacao({

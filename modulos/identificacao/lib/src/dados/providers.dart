@@ -12,7 +12,7 @@ final acoesPlacaProvider = Provider<List<AcaoPlaca>>((ref) => const []);
 /// No navegador, é o próprio endereço aberto; no build dá para fixar com
 /// `--dart-define=URL_PLACAS=https://...`.
 const _urlFixa = String.fromEnvironment('URL_PLACAS');
-final urlBasePlacasProvider = Provider<String>((ref) => _urlFixa.isNotEmpty ? _urlFixa : (kIsWeb ? Uri.base.origin : 'https://portal-gestao-cardassi.web.app'));
+final urlBasePlacasProvider = Provider<String>((ref) => _urlFixa.isNotEmpty ? _urlFixa : (kIsWeb ? Uri.base.origin : 'https://arcsys-portal.web.app'));
 
 /// Com login, a placa é lida no banco (nucleo.abrir_etiqueta_pelo_codigo),
 /// que registra quem leu e devolve o que ela abre. O app liga

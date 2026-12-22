@@ -47,7 +47,7 @@ void main() {
     final qr = QrPocketAi.fromJson({
       'titulo': 'Luva M',
       'subtitulo': 'Etiqueta',
-      'payload': 'https://portal-gestao-cardassi.web.app/i/1001',
+      'payload': 'https://arcsys-portal.web.app/i/1001',
       'codigo': 'ET-1001',
     });
     expect(qr.codigo, 'ET-1001');

@@ -10,7 +10,7 @@ import 'casca_celular.dart';
 import 'demonstracao_cenas.dart';
 import 'identidade_modulo.dart';
 
-const _urlPortalWeb = 'https://portal-gestao-cardassi.web.app';
+const _urlPortalWeb = 'https://arcsys-portal.web.app';
 const modulosComPreview = [ModuloId.servicos, ModuloId.frota, ModuloId.patrimonio];
 
 /// Seletor completo de módulos: ativos, preview dos não contratados e atalho do Núcleo (Web).
