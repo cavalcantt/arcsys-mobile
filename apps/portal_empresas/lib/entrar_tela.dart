@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cadastros/cadastros.dart';
 import 'package:compras/compras.dart';
 import 'package:equipe/equipe.dart';
 import 'package:estoque/estoque.dart';
@@ -8,6 +9,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
+
+/// Encerra a sessão com segurança: aguarda o signOut no banco antes de limpar o usuário e permissões.
+Future<void> sairDaSessao(WidgetRef ref) async {
+  ref.read(visaoCelularOverrideProvider.notifier).definir(null);
+  ref.read(filialAtivaProvider.notifier).definir(null);
+  if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).desligar();
+  if (ref.read(bancoAtivoProvider)) await ref.read(bancoEstoqueProvider).sair();
+  ref.invalidate(empresaEditadaProvider);
+  ref.invalidate(permissoesSistemaProvider);
+  ref.invalidate(regrasCargoProvider);
+  ref.invalidate(notificacoesProvider);
+  ref.read(usuarioProvider.notifier).sair();
+}
 
 /// Usuário da sessão a partir do cadastro (cargo, regras do cargo e exceções da pessoa).
 Usuario usuarioDoProfissional(WidgetRef ref, Profissional p) {
@@ -26,14 +40,29 @@ Usuario usuarioDoBanco(WidgetRef ref, SessaoBanco f) {
   ref.read(regrasCargoProvider.notifier).substituir(f.regrasTelas);
   if (f.contratados.contains(ModuloId.compras)) unawaited(ref.read(bancoComprasProvider).iniciar(f.grupo));
   final todos = ref.read(profissionaisProvider);
-  final refProf = todos.where((p) => p.cargo == f.cargo).firstOrNull ?? todos.firstOrNull;
+  final refProf = todos.where((p) => p.cargo == f.cargo).firstOrNull;
   final baseModulos = refProf == null ? f.contratados : usuarioDoProfissional(ref, refProf).modulos;
+  final modulos = baseModulos.isEmpty ? f.contratados : f.contratados.intersection(baseModulos);
+  final telas = [for (final g in ref.read(telasDoPortalProvider)) ...g.telas];
+  final extras = <String>{...f.telasExtras};
+  final ocultas = <String>{...f.telasOcultas};
+  for (final t in telas) {
+    if (extras.contains(t.caminho) || ocultas.contains(t.caminho)) continue;
+    final regra = f.regrasTelas[t.caminho];
+    if (regra != null) {
+      if (regra.contains(f.cargo)) {
+        extras.add(t.caminho);
+      } else {
+        ocultas.add(t.caminho);
+      }
+    }
+  }
   return Usuario(
     nome: f.nome,
     cargo: f.cargo,
-    modulos: f.contratados.intersection(baseModulos.isEmpty ? f.contratados : {...baseModulos, ...f.contratados}),
-    telasExtras: f.telasExtras,
-    telasOcultas: f.telasOcultas,
+    modulos: modulos,
+    telasExtras: extras,
+    telasOcultas: ocultas,
   );
 }
 
@@ -66,6 +95,7 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
   final _repetirSenha = TextEditingController();
   SessaoBanco? _sessaoPendente;
   var _manterConectado = true;
+  var _mostrarSenha = false;
   var _retomando = false;
   var _carregando = false;
   String? _erro;
@@ -113,6 +143,10 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
   }
 
   Future<void> _entrar() async {
+    if (_email.text.trim().isEmpty || _senha.text.isEmpty) {
+      setState(() => _erro = 'Informe usuário e senha.');
+      return;
+    }
     setState(() {
       _carregando = true;
       _erro = null;
@@ -180,12 +214,23 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
           const SizedBox(height: Espaco.m),
           CampoRotulado(
             rotulo: 'Nova senha',
-            child: TextField(controller: _novaSenha, obscureText: true, decoration: const InputDecoration(hintText: 'Mínimo 6 caracteres')),
+            child: TextField(
+              controller: _novaSenha,
+              obscureText: !_mostrarSenha,
+              decoration: InputDecoration(
+                hintText: 'Mínimo 6 caracteres',
+                suffixIcon: IconButton(
+                  tooltip: _mostrarSenha ? 'Ocultar senha' : 'Mostrar senha',
+                  icon: Icon(_mostrarSenha ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                  onPressed: () => setState(() => _mostrarSenha = !_mostrarSenha),
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: Espaco.m),
           CampoRotulado(
             rotulo: 'Repita a nova senha',
-            child: TextField(controller: _repetirSenha, obscureText: true, decoration: const InputDecoration(hintText: 'Digite novamente'), onSubmitted: (_) => _salvarNovaSenha()),
+            child: TextField(controller: _repetirSenha, obscureText: !_mostrarSenha, decoration: const InputDecoration(hintText: 'Digite novamente'), onSubmitted: (_) => _salvarNovaSenha()),
           ),
           if (_erro != null) Padding(padding: const EdgeInsets.only(top: Espaco.p), child: Text(_erro!, style: const TextStyle(color: Cores.perigo, fontWeight: FontWeight.w600))),
           const SizedBox(height: Espaco.m),
@@ -218,7 +263,20 @@ class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
           const SizedBox(height: Espaco.m),
           CampoRotulado(
             rotulo: 'Senha',
-            child: TextField(controller: _senha, obscureText: true, autofillHints: const [AutofillHints.password], decoration: const InputDecoration(hintText: 'Sua senha'), onSubmitted: (_) => _entrar()),
+            child: TextField(
+              controller: _senha,
+              obscureText: !_mostrarSenha,
+              autofillHints: const [AutofillHints.password],
+              decoration: InputDecoration(
+                hintText: 'Sua senha',
+                suffixIcon: IconButton(
+                  tooltip: _mostrarSenha ? 'Ocultar senha' : 'Mostrar senha',
+                  icon: Icon(_mostrarSenha ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                  onPressed: () => setState(() => _mostrarSenha = !_mostrarSenha),
+                ),
+              ),
+              onSubmitted: (_) => _entrar(),
+            ),
           ),
           const SizedBox(height: Espaco.p),
           InkWell(
@@ -293,7 +351,7 @@ class EntrarTela extends ConsumerWidget {
           ),
           const SizedBox(height: Espaco.p),
           Text('ArcSys Mobile', style: t.headlineSmall),
-          Text('Gestão de estoque, compras, pessoas e financeiro', style: t.bodyMedium?.copyWith(color: Cores.textoSuave)),
+          Text('Gestão de estoque e compras', style: t.bodyMedium?.copyWith(color: Cores.textoSuave)),
           const SizedBox(height: Espaco.gg),
           const _EntrarComSenha(),
           if (kDebugMode || Uri.base.queryParameters.containsKey('demo')) ...[
@@ -368,7 +426,7 @@ class EntrarTela extends ConsumerWidget {
     );
 
     return PopScope(
-      canPop: false,
+      canPop: true,
       child: Scaffold(
         body: FundoAmbiente(
           child: Center(

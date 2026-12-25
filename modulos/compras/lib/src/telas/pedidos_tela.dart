@@ -140,8 +140,9 @@ class _CartaoPedido extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   if (p.atrasado(hoje))
-                    EtiquetaAlerta('Atrasado ${p.diasAtraso(hoje)} dias', cor: Cores.perigo, explicacao: 'A previsão de entrega era ${Formato.data(p.previsao)}. Cobre o fornecedor.'),
-                  if (p.etapa == EtapaPedido.emitido && RegrasCompra.precisaDiretoria(p)) const Etiqueta('Diretoria aprova', cor: Cores.alerta),
+                    EtiquetaAlerta('Atrasado ${Formato.plural(p.diasAtraso(hoje), 'dia')}', cor: Cores.perigo, explicacao: 'A previsão de entrega era ${Formato.data(p.previsao)}. Cobre o fornecedor.'),
+                  if (!p.cancelado && p.etapa == EtapaPedido.emitido && (p.aguardandoDiretoria || RegrasCompra.precisaDiretoria(p))) const Etiqueta('Diretoria aprova', cor: Cores.alerta),
+                  if (p.cancelado) const Etiqueta('Cancelado', cor: Cores.textoSuave),
                   const SizedBox(height: 4),
                   Text(Formato.moeda(p.total), style: t.titleMedium),
                 ],
@@ -152,7 +153,7 @@ class _CartaoPedido extends ConsumerWidget {
           TrilhaEtapas(
             etapas: [for (final e in EtapaPedido.values) EtapaTrilha(titulo: e.rotulo, situacao: st(e.index))],
           ),
-          if (p.etapa != EtapaPedido.recebido) ...[
+          if (!p.cancelado && p.etapa != EtapaPedido.recebido) ...[
             const SizedBox(height: Espaco.m),
             Align(
               alignment: Alignment.centerRight,

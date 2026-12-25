@@ -69,7 +69,7 @@ Future<void> abrirCategoria(BuildContext context, WidgetRef ref, {CategoriaItem?
   return abrirFormularioSimples(
     context,
     titulo: editar == null ? 'Nova categoria' : 'Editar ${editar.prefixo}',
-    subtitulo: 'O prefixo não muda depois de criado, para os códigos continuarem iguais',
+    subtitulo: 'O prefixo identifica a categoria; os códigos dos itens são numéricos sequenciais',
     sucesso: 'Categoria salva.',
     campos: (ctx, set) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -82,14 +82,14 @@ Future<void> abrirCategoria(BuildContext context, WidgetRef ref, {CategoriaItem?
                 controller: prefixo,
                 enabled: editar == null,
                 textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(labelText: 'Prefixo', hintText: 'URN'),
+                decoration: const InputDecoration(labelText: 'Prefixo', hintText: 'MAT'),
               ),
             ),
             const SizedBox(width: Espaco.m),
             Expanded(
               child: TextField(
                 controller: nome,
-                decoration: const InputDecoration(labelText: 'Nome', hintText: 'Urnas'),
+                decoration: const InputDecoration(labelText: 'Nome', hintText: 'Materiais'),
               ),
             ),
           ],
@@ -122,7 +122,15 @@ Future<void> abrirCategoria(BuildContext context, WidgetRef ref, {CategoriaItem?
       () => ref
           .read(cadastrosProvider.notifier)
           .salvarCategoria(
-            CategoriaItem(prefixo: prefixo.text, nome: nome.text, icone: icone, descricao: desc.text.trim().isEmpty ? null : desc.text.trim(), ativo: ativo, forma: forma),
+            CategoriaItem(
+              prefixo: prefixo.text,
+              nome: nome.text,
+              icone: icone,
+              descricao: desc.text.trim().isEmpty ? null : desc.text.trim(),
+              ativo: ativo,
+              forma: forma,
+              patrimonial: editar?.patrimonial ?? false,
+            ),
             nova: editar == null,
           ),
     ),

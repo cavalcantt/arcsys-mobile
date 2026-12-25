@@ -21,14 +21,14 @@ import 'banco_sessao.dart';
 import 'providers.dart';
 import 'requisicoes.dart';
 
-export 'banco_sessao.dart' show SessaoBanco;
+export 'banco_sessao.dart' show SessaoBanco, parsearPerfisBanco;
 
 const _url = String.fromEnvironment('SUPABASE_URL', defaultValue: 'https://umakcltrliodajataicb.supabase.co');
 const _chave = String.fromEnvironment('SUPABASE_CHAVE', defaultValue: 'sb_publishable_N9Q7UhOvFV4inDvnV9mfhw_Fdu7N8pq');
 
 /// Chame no main(), antes do runApp.
 Future<void> iniciarSupabase() async {
-  await Supabase.initialize(url: _url, anonKey: _chave);
+  await Supabase.initialize(url: _url, publishableKey: _chave);
   await limparSessaoTemporariaSePreciso(_sb);
 }
 
@@ -121,7 +121,7 @@ class BancoEstoque {
       ref.read(notificacoesProvider.notifier).avisar(tipo: TipoNotificacao.informacao, titulo: 'O banco recusou a operação', texto: msg, paraModulo: 'almoxarifado');
     }).whenComplete(() {
       _pendentes--;
-      if (_pendentes == 0) unawaited(recarregar());
+      if (_pendentes == 0) unawaited(recarregar().catchError((_) {}));
     });
   }
 
@@ -145,9 +145,9 @@ class BancoEstoque {
   /// Lê a placa no banco: registra a leitura e devolve o que ela abre, com o
   /// filtro (categoria, família ou item). O banco já manda a sigla do local,
   /// o prefixo da categoria e o nome do filtro.
-  Future<({String acao, String local, String? endereco, String? categoria, String? familia, String? item, String? nomeDoFiltro})> abrirEtiqueta(String codigo) async {
+  Future<({String acao, String local, String? endereco, String? categoria, String? familia, String? item, String? nomeDoFiltro})> abrirEtiqueta(String codigo, {String meio = 'qr'}) async {
     try {
-      final r = (await _sb.schema('nucleo').rpc('abrir_etiqueta_pelo_codigo', params: {'p_codigo': codigo, 'p_meio': 'qr'})) as Linha;
+      final r = (await _sb.schema('nucleo').rpc('abrir_etiqueta_pelo_codigo', params: {'p_codigo': codigo, 'p_meio': meio})) as Linha;
       String? texto(String chave) => r[chave] == null ? null : '${r[chave]}';
       return (
         acao: r['acao'] as String,
@@ -168,7 +168,7 @@ class BancoEstoque {
   Future<List<Linha>> _tudo(String schema, String tabela, {String colunas = '*', String? ordem}) async {
     final r = <Linha>[];
     for (var de = 0; ; de += 1000) {
-      var q = _sb.schema(schema).from(tabela).select(colunas);
+      final q = _sb.schema(schema).from(tabela).select(colunas);
       final pagina = await (ordem == null ? q.range(de, de + 999) : q.order(ordem).range(de, de + 999));
       r.addAll(pagina.cast<Linha>());
       if (pagina.length < 1000) return r;
@@ -410,7 +410,7 @@ class BancoEstoque {
 
   /// [contado] é o saldo final do item no local.
   void ajustar({required String item, required String local, required double contado, required String motivo}) => _enfileirar(
-    () => _rpc('ajustar', {'p_cod_item': int.parse(item), 'p_cod_local': _local(local), 'p_quantidade_contada': contado < 0 ? 0 : contado, 'p_motivo': motivo.length >= 5 ? motivo : '$motivo (ajuste)'}),
+    () => _rpc('ajustar', {'p_cod_item': int.parse(item), 'p_cod_local': _local(local), 'p_quantidade_contada': contado < 0 ? 0 : contado, 'p_motivo': motivo.trim()}),
   );
 
   void descartar({required String item, required String local, required String lote, required String motivo}) =>

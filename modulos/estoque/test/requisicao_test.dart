@@ -2,6 +2,7 @@ import 'package:cadastros/cadastros.dart';
 import 'package:estoque/estoque.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:nucleo/nucleo.dart';
 
 void main() {
   ProviderContainer criar() {
@@ -44,6 +45,8 @@ void main() {
     final r = n.pedirRetirada(local: 'ALM', pessoa: 'P003', itens: const [(item: '29', quantidade: 1)]);
     expect(r.situacao, SituacaoRequisicao.aguardandoAprovacao);
     expect(() => n.atender(r.codigo), throwsStateError);
+    expect(() => n.aprovar(r.codigo), throwsStateError, reason: 'sem usuário gestor não aprova');
+    c.read(usuarioProvider.notifier).entrar(const Usuario(nome: 'Gestor', cargo: Cargo.diretoria, modulos: {ModuloId.almoxarifado}));
     expect(n.aprovar(r.codigo).situacao, SituacaoRequisicao.aberta);
     expect(n.atender(r.codigo, recebidoPor: 'Marta Ribeiro').recebidoPor, 'Marta Ribeiro');
   });

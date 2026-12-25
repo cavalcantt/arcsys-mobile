@@ -72,9 +72,14 @@ class PlacasNotifier extends Notifier<List<Placa>> {
   List<Placa> criarConjunto({required String local, required List<String> acoes, String? endereco}) => [for (final a in acoes) criar(acao: a, local: local, endereco: endereco)];
 
   /// Muda o que a placa faz ou onde ela está. O link gravado continua igual.
-  void alterar(String codigo, {String? acao, String? local, String? endereco, bool semEndereco = false, String? nome}) {
+  void alterar(String codigo, {String? acao, String? local, String? endereco, bool semEndereco = false, String? nome, bool limparNome = false}) {
     if (acao != null) _acao(acao);
-    state = [for (final p in state) p.codigo == codigo ? p.copyWith(acao: acao, local: local, endereco: endereco, limparEndereco: semEndereco, nome: nome) : p];
+    final deveLimparNome = limparNome || (nome != null && nome.trim().isEmpty);
+    final nomeLimpo = nome == null || deveLimparNome ? null : nome.trim();
+    state = [
+      for (final p in state)
+        p.codigo == codigo ? p.copyWith(acao: acao, local: local, endereco: endereco, limparEndereco: semEndereco, nome: nomeLimpo, limparNome: deveLimparNome) : p,
+    ];
   }
 
   void alternar(String codigo) => state = [for (final p in state) p.codigo == codigo ? p.copyWith(ativa: !p.ativa) : p];

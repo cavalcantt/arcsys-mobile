@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
+import 'casca_celular.dart';
 import 'identidade_modulo.dart';
 
 /// Sino com os avisos do time da pessoa (Compras vê "abaixo do mínimo",
@@ -23,7 +24,7 @@ class SinoAvisos extends ConsumerWidget {
     ];
     final novos = avisos.where((n) => !n.lida).length;
     return IconButton(
-      tooltip: novos == 0 ? 'Avisos' : '$novos avisos novos',
+      tooltip: novos == 0 ? 'Avisos' : Formato.plural(novos, 'aviso novo', 'avisos novos'),
       onPressed: () => _abrir(context, ref, meus),
       icon: Badge(isLabelVisible: novos > 0, label: Text('$novos'), child: Icon(novos > 0 ? Icons.notifications_active_outlined : Icons.notifications_none_rounded)),
     );
@@ -61,9 +62,14 @@ class SinoAvisos extends ConsumerWidget {
               Navigator.pop(ctx);
               final rota = n.rota;
               if (rota == null) return;
-              final modulo = moduloDoCaminho(Uri.parse(rota).path);
+              final caminhoDestino = Uri.parse(rota).path;
+              final modulo = moduloDoCaminho(caminhoDestino);
               if (modulo != null && !ref.read(municipioProvider).contratou(modulo)) {
                 ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(mensagemModuloNaoLiberado)));
+                return;
+              }
+              if (!telasNoCelular.contains(caminhoDestino)) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Esta tela fica disponível no portal web.')));
                 return;
               }
               context.go(rota);
@@ -73,7 +79,12 @@ class SinoAvisos extends ConsumerWidget {
       },
     ),
     acoes: (ctx) => [
-      TextButton(onPressed: () => ref.read(notificacoesProvider.notifier).marcarTodas(meus), child: const Text('Marcar todos como lidos')),
+      TextButton(
+        onPressed: ref.read(notificacoesProvider).where((n) => meus.contains(n.paraModulo) && !n.lida).isEmpty
+            ? null
+            : () => ref.read(notificacoesProvider.notifier).marcarTodas(meus),
+        child: const Text('Marcar todos como lidos'),
+      ),
       FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fechar')),
     ],
   );

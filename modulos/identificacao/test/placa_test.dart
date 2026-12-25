@@ -17,21 +17,33 @@ void main() {
     expect(RegrasPlaca.proximoCodigo('VEI', ps), 'VEI-0001');
     expect(RegrasPlaca.link('https://app.cardassi.com.br/', 'EST-0001'), 'https://app.cardassi.com.br/i/EST-0001');
     expect(RegrasPlaca.codigoDoLink('https://app.cardassi.com.br/i/est-0001'), 'EST-0001');
+    expect(RegrasPlaca.codigoDoLink('https://arcsys-mobile.web.app/i/est-0002?origem=qr#topo'), 'EST-0002');
     expect(RegrasPlaca.codigoDoLink('https://outra.coisa/x'), isNull);
   });
 
-  test('conjunto de placas e leitura contada; mudar a ação não muda o código', () {
-    final c = ProviderContainer(overrides: [hojeProvider.overrideWithValue(DateTime(2026, 11, 27)), acoesPlacaProvider.overrideWithValue(_acoes)]);
+  test('conjunto de placas, leitura contada, semUso, alternar e limpar nome/endereço', () {
+    final hoje = DateTime(2026, 11, 27);
+    final c = ProviderContainer(overrides: [hojeProvider.overrideWithValue(hoje), acoesPlacaProvider.overrideWithValue(_acoes)]);
     addTearDown(c.dispose);
     final n = c.read(placasProvider.notifier);
     final novas = n.criarConjunto(local: 'DEP', endereco: 'E-1', acoes: ['estoque.entrada', 'estoque.saida']);
     expect(novas.map((p) => p.codigo), ['EST-0008', 'EST-0009']);
-    n.alterar('EST-0008', acao: 'estoque.saida');
+    n.alterar('EST-0008', acao: 'estoque.saida', nome: 'Placa Temp');
     expect(c.read(placasProvider).firstWhere((p) => p.codigo == 'EST-0008').acao, 'estoque.saida');
+    expect(c.read(placasProvider).firstWhere((p) => p.codigo == 'EST-0008').nome, 'Placa Temp');
+    n.alterar('EST-0008', semEndereco: true, nome: '  ');
+    final limpa = c.read(placasProvider).firstWhere((p) => p.codigo == 'EST-0008');
+    expect(limpa.endereco, isNull);
+    expect(limpa.nome, isNull);
+
     expect(() => n.criar(acao: 'nao.existe', local: 'ALM'), throwsArgumentError);
     n.registrarLeitura('EST-0008', quem: 'Teste');
     final lida = c.read(placasProvider).firstWhere((p) => p.codigo == 'EST-0008');
     expect(lida.leituras, 1);
     expect(lida.ultimoLeitor, 'Teste');
+
+    expect(RegrasPlaca.semUso(c.read(placasProvider), hoje).map((p) => p.codigo), containsAll(['EST-0006', 'EST-0007']));
+    n.alternar('EST-0008');
+    expect(c.read(placasProvider).firstWhere((p) => p.codigo == 'EST-0008').ativa, isFalse);
   });
 }

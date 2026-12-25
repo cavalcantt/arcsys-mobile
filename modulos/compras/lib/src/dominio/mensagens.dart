@@ -54,18 +54,19 @@ abstract final class MensagemWhatsApp {
   }
 
   /// Pedido para quem ganhou a cotação.
-  static String pedido({required String empresa, required String codigo, required List<({String descricao, double quantidade, String unidade, double preco})> itens, String? contato}) {
+  static String pedido({required String empresa, required String codigo, required List<({String descricao, double quantidade, String unidade, double preco})> itens, String? contato, double frete = 0}) {
     final b = StringBuffer()
       ..writeln('Olá${contato == null || contato.isEmpty ? '' : ', $contato'}! Aqui é da $empresa.')
       ..writeln('Fechamos a cotação $codigo com vocês. Pode separar:')
       ..writeln();
-    var total = 0.0;
+    var total = frete;
     for (final (n, i) in itens.indexed) {
       total += i.quantidade * i.preco;
       b.writeln('${n + 1}. ${_q(i.quantidade)} ${i.unidade} · ${i.descricao} · R\$ ${i.preco.toStringAsFixed(2).replaceAll('.', ',')}');
     }
+    b.writeln();
+    if (frete > 0) b.writeln('Frete: R\$ ${frete.toStringAsFixed(2).replaceAll('.', ',')}');
     b
-      ..writeln()
       ..writeln('Total: R\$ ${total.toStringAsFixed(2).replaceAll('.', ',')}')
       ..writeln('Por favor, confirme o prazo de entrega e mande a nota fiscal junto.')
       ..write('Obrigado!');

@@ -23,7 +23,11 @@ class ContagemInventario {
 
   double get progresso => itens.isEmpty ? 0 : contados.length / itens.length;
 
-  ContagemInventario contar(String item, double quantidade) => _copia(contados: {...contados, item: quantidade < 0 ? 0 : quantidade});
+  ContagemInventario contar(String item, double quantidade) {
+    if (finalizada) throw StateError('Esta contagem já foi finalizada.');
+    if (!quantidade.isFinite || quantidade < 0) throw ArgumentError('Informe uma quantidade contada válida.');
+    return _copia(contados: {...contados, item: quantidade});
+  }
 
   ContagemInventario finalizar() => _copia(finalizada: true);
 

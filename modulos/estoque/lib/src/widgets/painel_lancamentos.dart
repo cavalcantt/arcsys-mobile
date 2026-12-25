@@ -87,7 +87,8 @@ class _PainelLancamentosState extends ConsumerState<PainelLancamentos> {
             _Operacao(forma: FormaCaixa3D.caixa, rotulo: 'Entrada', texto: 'Chegou material', aoTocar: () => abrirEntrada(context, ref)),
             _Operacao(forma: FormaCaixa3D.palete, rotulo: 'Saída', texto: 'Saiu para o setor', aoTocar: () => abrirSaida(context, ref)),
             _Operacao(forma: FormaCaixa3D.esteira, rotulo: 'Transferência', texto: 'Mudou de lugar', aoTocar: () => abrirTransferencia(context, ref)),
-            _Operacao(forma: FormaCaixa3D.pilha, rotulo: 'Ajuste', texto: 'Acertar o saldo', aoTocar: () => abrirAjuste(context, ref)),
+            if (podeFazer(ref.watch(usuarioProvider), PermissaoSistema.ajustarEstoque, ref.watch(permissoesSistemaProvider)))
+              _Operacao(forma: FormaCaixa3D.pilha, rotulo: 'Ajuste', texto: 'Acertar o saldo', aoTocar: () => abrirAjuste(context, ref)),
             _Operacao(forma: FormaCaixa3D.caixa, rotulo: 'Inventário', texto: 'Contar e acertar', aoTocar: () => context.go('/estoque/inventario')),
           ],
         ),
@@ -134,7 +135,16 @@ class _PainelLancamentosState extends ConsumerState<PainelLancamentos> {
         const SizedBox(height: Espaco.m),
         Superficie(
           padding: const EdgeInsets.all(Espaco.g),
-          child: lista.isEmpty ? const Text('Nada lançado ainda.') : LinhaDoTempo(eventos: [for (final m in lista.take(10)) eventoDoMovimento(m, cad, motor)], agora: hoje, limite: 10),
+          child: lista.isEmpty
+              ? const Text('Nada lançado ainda.')
+              : LinhaDoTempo(
+                  eventos: [
+                    for (final m in lista.take(10))
+                      eventoDoMovimento(m, cad, motor, mostrarValor: podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider))),
+                  ],
+                  agora: hoje,
+                  limite: 10,
+                ),
         ),
       ],
     );

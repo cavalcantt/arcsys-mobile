@@ -1,4 +1,5 @@
 import 'package:cadastros/cadastros.dart';
+import 'package:nucleo_ui/nucleo_ui.dart';
 
 import 'motor.dart';
 import 'movimento.dart';
@@ -37,18 +38,18 @@ Relatorio montarRelatorio(
   String? setor,
   String? item,
 }) {
-  bool noPeriodo(DateTime q) => !q.isBefore(DateTime(de.year, de.month, de.day)) && !q.isAfter(DateTime(ate.year, ate.month, ate.day, 23, 59, 59));
+  bool noPeriodo(DateTime q) => !q.isBefore(DateTime(de.year, de.month, de.day)) && q.isBefore(DateTime(ate.year, ate.month, ate.day + 1));
   final movimentos = [
     for (final m in motor.movimentos)
       if (noPeriodo(m.quando) && (setor == null || m.setor == setor) && (item == null || m.item == item)) m,
   ];
   String nome(String codigo) => cadastros.item(codigo)?.rotulo ?? codigo;
-  String dinheiro(double v) => v.toStringAsFixed(2);
+  String dinheiro(double v) => Formato.moeda(v);
 
   switch (tipo) {
     case TipoRelatorio.movimentacoes:
       final entradas = movimentos.where((m) => m.tipo == TipoMovimento.entrada).fold(0.0, (s, m) => s + m.quantidade * motor.custoMedio(m.item));
-      final saidas = movimentos.where((m) => m.tipo == TipoMovimento.saida).fold(0.0, (s, m) => s + m.quantidade * motor.custoMedio(m.item));
+      final saidas = movimentos.where((m) => m.tipo.consome).fold(0.0, (s, m) => s + m.quantidade * motor.custoMedio(m.item));
       return (
         linhas: [
           for (final m in movimentos)
@@ -59,7 +60,7 @@ Relatorio montarRelatorio(
             ),
         ],
         total: dinheiro(entradas - saidas),
-        resumo: '${movimentos.length} movimentos: ${dinheiro(entradas)} de entrada e ${dinheiro(saidas)} de saída.',
+        resumo: '${Formato.inteiro(movimentos.length)} movimentos: ${dinheiro(entradas)} de entrada e ${dinheiro(saidas)} de saída.',
       );
 
     case TipoRelatorio.valores:
@@ -77,7 +78,7 @@ Relatorio montarRelatorio(
 
     case TipoRelatorio.consumoSetor:
       final porSetor = <String, double>{};
-      for (final m in movimentos.where((m) => m.tipo == TipoMovimento.saida)) {
+      for (final m in movimentos.where((m) => m.tipo == TipoMovimento.saida || m.tipo == TipoMovimento.consumoServico)) {
         final s = m.setor ?? 'sem setor';
         porSetor[s] = (porSetor[s] ?? 0) + m.quantidade * motor.custoMedio(m.item);
       }
@@ -100,7 +101,7 @@ Relatorio montarRelatorio(
             (
               titulo: nome(a.item),
               detalhe: [for (final e in motor.saldoPorLocal(a.item).entries) cadastros.local(e.key)?.nome ?? e.key].join(', '),
-              valor: '${motor.saldoItem(a.item).toStringAsFixed(0)} de ${(cadastros.item(a.item)?.minimo ?? 0).toStringAsFixed(0)}',
+              valor: '${Formato.quantidade(motor.disponivelItem(a.item, hoje: ate))} de ${Formato.quantidade(cadastros.item(a.item)?.minimo ?? 0)}',
             ),
         ],
         total: '${criticos.length}',
@@ -114,7 +115,7 @@ Relatorio montarRelatorio(
             (
               titulo: nome(m.item),
               detalhe: '${m.tipo.rotulo} · ${m.quando.day.toString().padLeft(2, '0')}/${m.quando.month.toString().padLeft(2, '0')} · ${m.quem}',
-              valor: m.quantidade.toStringAsFixed(0),
+              valor: Formato.quantidade(m.quantidade),
             ),
         ],
         total: '${movimentos.length}',

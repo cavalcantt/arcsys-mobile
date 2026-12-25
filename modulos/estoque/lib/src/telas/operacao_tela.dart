@@ -2,6 +2,7 @@ import 'package:cadastros/cadastros.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
 import '../dados/providers.dart';
@@ -145,6 +146,7 @@ class _OperacaoTelaState extends ConsumerState<OperacaoTela> {
           _tipo = op.entrada ? TipoOperacao.entrada : TipoOperacao.saida;
           _item = op.item;
           _qtd = op.quantidade;
+          _setor = op.setor;
         });
         _confirmar(local, placa);
         return _erro;
@@ -238,6 +240,7 @@ class _OperacaoTelaState extends ConsumerState<OperacaoTela> {
   Widget _formulario(TipoOperacao tipo, LocalEstoque local, String? endereco, String? placa) {
     final cad = ref.watch(cadastrosProvider);
     final config = ref.watch(configuracaoProvider);
+    final verValores = podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider));
     final i = _item == null || _item!.isEmpty ? null : cad.item(_item!);
     final entrada = tipo == TipoOperacao.entrada;
     final fora = i != null && !local.guarda(i.categoria);
@@ -255,25 +258,25 @@ class _OperacaoTelaState extends ConsumerState<OperacaoTela> {
             if (entrada) ...[
               Row(
                 children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _custo,
-                      decoration: InputDecoration(
-                        labelText: 'Custo unitário (vazio = o de sempre)',
-                        prefixText: 'R\$ ',
-                        hintText: Formato.decimal(ref.read(motorProvider).custoMedio(i.codigo), casas: 2),
+                  if (verValores)
+                    Expanded(
+                      child: TextField(
+                        controller: _custo,
+                        decoration: InputDecoration(
+                          labelText: 'Custo unitário (vazio = o de sempre)',
+                          prefixText: 'R\$ ',
+                          hintText: Formato.decimal(ref.read(motorProvider).custoMedio(i.codigo), casas: 2),
+                        ),
                       ),
                     ),
-                  ),
-                  if (i.controle != ControleItem.quantidade) ...[
-                    const SizedBox(width: Espaco.m),
+                  if (verValores && i.controle != ControleItem.quantidade) const SizedBox(width: Espaco.m),
+                  if (i.controle != ControleItem.quantidade)
                     Expanded(
                       child: TextField(
                         controller: _lote,
                         decoration: InputDecoration(labelText: i.controle == ControleItem.serie ? 'Série (opcional)' : 'Lote'),
                       ),
                     ),
-                  ],
                 ],
               ),
               if (i.controle == ControleItem.loteValidade) ...[

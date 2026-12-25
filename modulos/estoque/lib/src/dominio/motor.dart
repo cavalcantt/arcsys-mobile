@@ -200,6 +200,7 @@ class MotorEstoque {
   /// De quais lotes sai a quantidade (o que vence primeiro sai primeiro).
   /// Lote vencido não sai: vai para descarte.
   List<Retirada> escolherLotes(String item, String local, double quantidade, {required DateTime hoje}) {
+    if (!quantidade.isFinite || quantidade <= 0) throw ArgumentError('A quantidade precisa ser maior que zero');
     final lotes = lotesNaOrdemDeSaida(item, local, hoje: hoje);
     final disponivel = lotes.fold(0.0, (s, l) => s + l.quantidade);
     if (quantidade > disponivel + 1e-9) throw SaldoInsuficiente(item, quantidade, disponivel);
@@ -295,12 +296,14 @@ class MotorEstoque {
       }
     }
     for (final s in saldos) {
+      if (cadastros.item(s.item)?.ativo != true) continue;
       final d = s.diasParaVencer(hoje);
       if (d == null) continue;
       if (d < 0) {
-        r.add(AlertaEstoque(TipoAlerta.vencido, s.item, 'Lote ${s.lote} venceu há ${-d} dias. Separe para descarte.', lote: s.lote, local: s.local));
+        final dias = -d;
+        r.add(AlertaEstoque(TipoAlerta.vencido, s.item, 'Lote ${s.lote} venceu há $dias ${dias == 1 ? 'dia' : 'dias'}. Separe para descarte.', lote: s.lote, local: s.local));
       } else if (d <= diasValidade) {
-        r.add(AlertaEstoque(TipoAlerta.vencendo, s.item, 'Lote ${s.lote} vence em ${d == 0 ? 'hoje' : '$d dias'} (${_n(s.quantidade)} no ${s.local}).', lote: s.lote, local: s.local));
+        r.add(AlertaEstoque(TipoAlerta.vencendo, s.item, 'Lote ${s.lote} vence ${d == 0 ? 'hoje' : 'em $d ${d == 1 ? 'dia' : 'dias'}'} (${_n(s.quantidade)} no ${s.local}).', lote: s.lote, local: s.local));
       }
     }
     r.sort((a, b) => a.tipo.index.compareTo(b.tipo.index));

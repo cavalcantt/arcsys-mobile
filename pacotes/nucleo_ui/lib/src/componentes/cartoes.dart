@@ -202,19 +202,24 @@ class Secao extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(titulo, style: t.titleMedium),
-                    if (subtitulo != null) Text(subtitulo!, style: t.bodySmall),
-                  ],
-                ),
-              ),
-              ?acao,
-            ],
+          LayoutBuilder(
+            builder: (_, c) {
+              final cabecalho = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(titulo, style: t.titleMedium),
+                  if (subtitulo != null) Text(subtitulo!, style: t.bodySmall),
+                ],
+              );
+              if (acao == null) return cabecalho;
+              if (c.maxWidth < Quebra.celular) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [cabecalho, const SizedBox(height: Espaco.m), acao!],
+                );
+              }
+              return Row(children: [Expanded(child: cabecalho), const SizedBox(width: Espaco.m), acao!]);
+            },
           ),
           const SizedBox(height: Espaco.g),
           child,

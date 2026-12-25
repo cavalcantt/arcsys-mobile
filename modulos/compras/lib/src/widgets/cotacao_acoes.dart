@@ -138,7 +138,11 @@ enum CanalEnvio { whatsapp, email }
 Future<void> abrirWhatsApp(BuildContext context, WidgetRef ref, {required Cotacao cotacao, required String fornecedor, bool pedido = false, CanalEnvio canal = CanalEnvio.whatsapp}) {
   final cad = ref.read(cadastrosProvider);
   final org = ref.read(organizacaoProvider);
-  final f = cad.fornecedor(fornecedor)!;
+  final f = cad.fornecedor(fornecedor);
+  if (f == null) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Fornecedor não encontrado no cadastro.')));
+    return Future.value();
+  }
   final porEmail = canal == CanalEnvio.email;
   final tel = TextEditingController(text: porEmail ? (f.email ?? '') : (f.telefone ?? ''));
   final assunto = TextEditingController(text: '${pedido ? 'Pedido de compra' : 'Pedido de cotação'} ${cotacao.codigo} · ${org.nome}');
@@ -156,6 +160,7 @@ Future<void> abrirWhatsApp(BuildContext context, WidgetRef ref, {required Cotaca
                 if (venc[i.item] == fornecedor)
                   (descricao: cad.item(i.item)?.descricao ?? i.item, quantidade: i.quantidade, unidade: cad.item(i.item)?.unidade ?? 'un', preco: proposta.precos[i.item] ?? 0),
             ],
+            frete: proposta.frete,
           )
         : MensagemWhatsApp.cotacao(
             empresa: org.nome,
@@ -180,9 +185,10 @@ Future<void> abrirWhatsApp(BuildContext context, WidgetRef ref, {required Cotaca
         TextField(
           controller: tel,
           keyboardType: porEmail ? TextInputType.emailAddress : TextInputType.phone,
+          onChanged: (_) => set(() {}),
           decoration: porEmail
               ? const InputDecoration(labelText: 'E-mail do fornecedor', prefixIcon: Icon(Icons.mail_outline_rounded))
-              : const InputDecoration(labelText: 'WhatsApp do fornecedor (com DDD)', hintText: '(18) 99123-4567', prefixIcon: Icon(Icons.chat_outlined)),
+              : const InputDecoration(labelText: 'WhatsApp do fornecedor (com DDD)', hintText: '(11) 99123-4567', prefixIcon: Icon(Icons.chat_outlined)),
         ),
         if (salvar || tel.text.trim() != (porEmail ? f.email ?? '' : f.telefone ?? '').trim())
           LinhaInterruptor(titulo: porEmail ? 'Guardar este e-mail no cadastro do fornecedor' : 'Guardar este número no cadastro do fornecedor', valor: salvar, aoMudar: (v) => set(() => salvar = v)),
@@ -207,7 +213,7 @@ Future<void> abrirWhatsApp(BuildContext context, WidgetRef ref, {required Cotaca
         final e = tel.text.trim();
         if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(e)) return 'E-mail inválido. Confira o endereço do fornecedor.';
         if (salvar) ref.read(cadastrosProvider.notifier).atualizarFornecedor(f.comContatos(email: e));
-        if (!pedido) ref.read(cotacoesProvider.notifier).marcarEnviada(cotacao.codigo, fornecedor);
+        if (!pedido) ref.read(cotacoesProvider.notifier).marcarEnviada(cotacao.codigo, fornecedor, meio: 'email');
         launchUrl(MensagemEmail.link(e, assunto.text, texto.text), mode: LaunchMode.externalApplication);
         return null;
       }
@@ -243,10 +249,12 @@ Future<void> abrirResposta(BuildContext context, WidgetRef ref, {required Cotaca
             child: Row(
               children: [
                 Expanded(child: Text('${Formato.quantidade(i.quantidade)} ${cad.item(i.item)?.unidade ?? ''} · ${cad.item(i.item)?.rotulo ?? i.item}')),
+                const SizedBox(width: Espaco.p),
                 SizedBox(
-                  width: 150,
+                  width: 140,
                   child: TextField(
                     controller: precos[i.item],
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     decoration: const InputDecoration(isDense: true, labelText: 'Preço unitário', prefixText: 'R\$ '),
                   ),
                 ),
@@ -259,13 +267,15 @@ Future<void> abrirResposta(BuildContext context, WidgetRef ref, {required Cotaca
             Expanded(
               child: TextField(
                 controller: prazo,
-                decoration: const InputDecoration(labelText: 'Prazo de entrega (dias)'),
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Prazo (dias)'),
               ),
             ),
             const SizedBox(width: Espaco.m),
             Expanded(
               child: TextField(
                 controller: frete,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: const InputDecoration(labelText: 'Frete (opcional)', prefixText: 'R\$ '),
               ),
             ),
@@ -274,12 +284,21 @@ Future<void> abrirResposta(BuildContext context, WidgetRef ref, {required Cotaca
       ],
     ),
     salvar: () => tentar(() {
-      final m = <String, double>{
-        for (final e in precos.entries)
-          if (numero(e.value.text) != null) e.key: numero(e.value.text)!,
-      };
+      final m = <String, double>{};
+      for (final e in precos.entries) {
+        final txt = e.value.text.trim();
+        if (txt.isEmpty) continue;
+        final v = numero(txt);
+        if (v == null || !v.isFinite || v <= 0) throw ArgumentError('Preço inválido para o item ${e.key}.');
+        m[e.key] = v;
+      }
       if (m.isEmpty) throw ArgumentError('Informe o preço de pelo menos um item');
-      ref.read(cotacoesProvider.notifier).registrarResposta(cotacao.codigo, fornecedor, precos: m, prazoDias: int.tryParse(prazo.text) ?? p.prazoDias, frete: numero(frete.text) ?? 0);
+      final prazoVal = int.tryParse(prazo.text.trim());
+      if (prazoVal == null || prazoVal < 0) throw ArgumentError('Informe um prazo de entrega válido.');
+      final freteTxt = frete.text.trim();
+      final freteVal = freteTxt.isEmpty ? 0.0 : numero(freteTxt);
+      if (freteVal == null || !freteVal.isFinite || freteVal < 0) throw ArgumentError('Frete inválido.');
+      ref.read(cotacoesProvider.notifier).registrarResposta(cotacao.codigo, fornecedor, precos: m, prazoDias: prazoVal, frete: freteVal);
     }),
   );
 }

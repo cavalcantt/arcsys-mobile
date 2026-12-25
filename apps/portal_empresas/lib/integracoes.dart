@@ -4,6 +4,7 @@ import 'package:estoque/estoque.dart';
 import 'package:flutter_riverpod/misc.dart';
 import 'package:identificacao/identificacao.dart';
 import 'package:nucleo/nucleo.dart';
+import 'package:nucleo_ui/nucleo_ui.dart';
 
 import 'catalogo.dart';
 
@@ -27,7 +28,13 @@ final List<Override> integracoes = [
     ];
   }),
   // As placas abrem as ações que cada módulo contratado oferece.
-  acoesPlacaProvider.overrideWith((ref) => [for (final m in catalogoModulos.values) ...m.acoesPlaca]),
+  acoesPlacaProvider.overrideWith((ref) {
+    final org = ref.watch(organizacaoProvider);
+    return [
+      for (final m in catalogoModulos.values)
+        if (org.contratou(m.id)) ...m.acoesPlaca,
+    ];
+  }),
   // Com login, a placa lida é resolvida no banco (com o filtro que foi cadastrado no portal web).
   abrirPlacaNoBancoProvider.overrideWith((ref) => ref.watch(bancoAtivoProvider) ? ref.read(bancoEstoqueProvider).abrirEtiqueta : null),
   // Compras recebe do Estoque o que está abaixo do mínimo e quanto pedir.
@@ -43,7 +50,7 @@ final List<Override> integracoes = [
             quantidade: motor.sugestaoCompra(i.codigo, hoje: hoje),
             saldo: motor.saldoItem(i.codigo),
             minimo: i.minimo,
-            motivo: 'Saldo ${motor.saldoItem(i.codigo).toStringAsFixed(0)}, mínimo ${i.minimo.toStringAsFixed(0)}',
+            motivo: 'Saldo ${Formato.quantidade(motor.saldoItem(i.codigo))}, mínimo ${Formato.quantidade(i.minimo)}',
           ),
     ];
   }),

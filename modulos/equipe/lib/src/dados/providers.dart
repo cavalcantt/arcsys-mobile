@@ -13,8 +13,8 @@ const equipeDemo = [
   Profissional(codigo: '3', nome: 'Patrícia Gomes', cargo: Cargo.comprador, modulos: {ModuloId.compras, ModuloId.almoxarifado}, setor: 'ADM'),
   Profissional(codigo: '4', nome: 'Juliana Prado', cargo: Cargo.almoxarife, modulos: {ModuloId.almoxarifado, ModuloId.identificacao, ModuloId.patrimonio}, setor: 'PRP'),
   Profissional(codigo: '5', nome: 'Marcos Lima', cargo: Cargo.operacional, modulos: {ModuloId.almoxarifado, ModuloId.identificacao, ModuloId.servicos}, setor: 'OPE'),
-  Profissional(codigo: '6', nome: 'Sérgio Almeida', cargo: Cargo.tecnicoManutencao, modulos: {ModuloId.servicos, ModuloId.identificacao, ModuloId.almoxarifado}, setor: 'MAN'),
-  Profissional(codigo: '7', nome: 'Antônio Faria', cargo: Cargo.motorista, modulos: {ModuloId.frota}, setor: 'FRO'),
+  Profissional(codigo: '6', nome: 'Sérgio Almeida', cargo: Cargo.tecnicoManutencao, modulos: {ModuloId.servicos, ModuloId.identificacao, ModuloId.almoxarifado}, setor: 'OPE'),
+  Profissional(codigo: '7', nome: 'Antônio Faria', cargo: Cargo.motorista, modulos: {ModuloId.frota}, setor: 'FRT'),
 ];
 
 final profissionaisProvider = NotifierProvider<ProfissionaisNotifier, List<Profissional>>(ProfissionaisNotifier.new);
@@ -25,7 +25,7 @@ class ProfissionaisNotifier extends Notifier<List<Profissional>> {
 
   String proximoCodigo() => '${state.fold(0, (m, p) => (int.tryParse(p.codigo) ?? 0) > m ? int.parse(p.codigo) : m) + 1}';
 
-  /// Novo ou alterado. Nome obrigatório; CPF, quando informado, válido e sem repetir.
+  /// Novo ou alterado. Nome obrigatório; CPF e e-mail, quando informados, válidos e sem repetir.
   void salvar(Profissional p) {
     if (p.nome.trim().length < 3) throw ArgumentError('Informe o nome completo.');
     final cpf = p.cpf?.replaceAll(RegExp(r'\D'), '');
@@ -33,8 +33,13 @@ class ProfissionaisNotifier extends Notifier<List<Profissional>> {
       if (!RegrasAcesso.cpfValido(cpf)) throw ArgumentError('CPF inválido.');
       if (state.any((o) => o.codigo != p.codigo && o.cpf?.replaceAll(RegExp(r'\D'), '') == cpf)) throw ArgumentError('Já existe alguém com esse CPF.');
     }
+    final email = p.email?.trim().toLowerCase();
+    if (email != null && email.isNotEmpty) {
+      if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) throw ArgumentError('E-mail inválido.');
+      if (state.any((o) => o.codigo != p.codigo && o.email?.trim().toLowerCase() == email)) throw ArgumentError('Já existe alguém com esse e-mail.');
+    }
     if (p.modulos.isEmpty) throw ArgumentError('Escolha pelo menos um módulo.');
-    final limpo = p.copyWith(nome: p.nome.trim());
+    final limpo = p.copyWith(nome: p.nome.trim(), email: email == null || email.isEmpty ? null : email);
     state = state.any((o) => o.codigo == p.codigo) ? [for (final o in state) o.codigo == p.codigo ? limpo : o] : [...state, limpo];
   }
 

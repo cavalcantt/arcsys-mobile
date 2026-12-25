@@ -35,7 +35,7 @@ class _FornecedoresTelaState extends ConsumerState<FornecedoresTela> {
       for (final f in cad.fornecedores)
         if (q.isEmpty || RegrasCadastro.normalizar('${f.rotulo} ${f.razaoSocial} ${f.cnpj} ${f.cidade}').contains(q)) f,
     ];
-    double comprado(String f) => pedidos.where((p) => p.fornecedor == f && p.etapa == EtapaPedido.recebido).fold(0, (s, p) => s + p.total);
+    double comprado(String f) => pedidos.where((p) => !p.cancelado && p.fornecedor == f && p.etapa == EtapaPedido.recebido).fold(0, (s, p) => s + p.total);
 
     return TelaPadrao(
       titulo: 'Fornecedores',
@@ -69,7 +69,7 @@ class _FornecedoresTelaState extends ConsumerState<FornecedoresTela> {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary.withValues(alpha: .1), borderRadius: BorderRadius.circular(Raio.m)),
                   child: Text(
-                    f.nomeFantasia.substring(0, 1),
+                    f.nomeFantasia.trim().isEmpty ? '?' : f.nomeFantasia.trim().substring(0, 1).toUpperCase(),
                     style: TextStyle(fontWeight: FontWeight.w800, color: Theme.of(context).colorScheme.primary),
                   ),
                 ),

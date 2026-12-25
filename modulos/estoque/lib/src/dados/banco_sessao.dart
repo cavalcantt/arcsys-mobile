@@ -71,6 +71,16 @@ T _porNome<T extends Enum>(List<T> valores, Object? nome, T padrao) => valores.f
 
 String _diaIso(DateTime d) => '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+/// Converte siglas de perfil vindas do banco ignorando desconhecidas (evita escalação de privilégio para operacional).
+Set<Cargo> parsearPerfisBanco(List<dynamic>? brutos) {
+  final res = <Cargo>{};
+  for (final x in brutos ?? const []) {
+    final cargo = Cargo.values.where((v) => v.name == x).firstOrNull;
+    if (cargo != null) res.add(cargo);
+  }
+  return res;
+}
+
 /// Faz login no Supabase Auth (vincular_login) e devolve o perfil, módulos
 /// contratados, permissões, regras por tela e exceções individuais.
 Future<SessaoBanco> carregarSessaoNoBanco(SupabaseClient sb) async {
@@ -114,11 +124,11 @@ Future<SessaoBanco> carregarSessaoNoBanco(SupabaseClient sb) async {
   final permissoes = {for (final e in permissoesPadrao.entries) e.key: {...e.value}};
   for (final p in (extras[1] as List).cast<Map<String, dynamic>>()) {
     final chave = PermissaoSistema.values.where((v) => v.name == p['descricao']).firstOrNull;
-    if (chave != null) permissoes[chave] = {for (final x in (p['perfis'] as List? ?? const [])) _porNome(Cargo.values, x, Cargo.operacional)};
+    if (chave != null) permissoes[chave] = parsearPerfisBanco(p['perfis'] as List?);
   }
   final regrasTelas = <String, Set<Cargo>>{
     for (final t in (extras[2] as List).cast<Map<String, dynamic>>())
-      '${t['rota']}': {for (final x in (t['perfis'] as List? ?? const [])) _porNome(Cargo.values, x, Cargo.operacional)},
+      '${t['rota']}': parsearPerfisBanco(t['perfis'] as List?),
   };
   final telasExtras = <String>{}, telasOcultas = <String>{};
   for (final e in (extras[3] as List).cast<Map<String, dynamic>>()) {

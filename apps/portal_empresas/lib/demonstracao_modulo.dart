@@ -39,7 +39,7 @@ void mostrarSeletorModulos(
               cor: m == atual ? Color.lerp(Colors.white, m.cor, .08) : null,
               aoTocar: () {
                 Navigator.pop(ctx);
-                context.go(inicioNoCelular[m]!);
+                context.go(m == ModuloId.compras && !ehGestor ? '/compras/requisicoes' : inicioNoCelular[m]!);
               },
               child: Row(
                 children: [
@@ -240,8 +240,8 @@ class _PreviewModuloConteudoState extends State<_PreviewModuloConteudo> {
         const SizedBox(height: Espaco.m),
         Row(
           children: [
-            Etiqueta('Demonstração · ${_indice + 1}/${_cenas.length}', icone: Icons.play_circle_outline_rounded, cor: cor),
-            const Spacer(),
+            Flexible(child: Etiqueta('Demonstração · ${_indice + 1}/${_cenas.length}', icone: Icons.play_circle_outline_rounded, cor: cor)),
+            const SizedBox(width: Espaco.p),
             TextButton(onPressed: widget.aoFechar, child: const Text('Fechar', maxLines: 1, softWrap: false)),
           ],
         ),
@@ -268,7 +268,10 @@ class _PreviewModuloConteudoState extends State<_PreviewModuloConteudo> {
           children: [
             IconButton.filledTonal(
               tooltip: 'Anterior',
-              onPressed: () => setState(() => _indice = (_indice - 1 + _cenas.length) % _cenas.length),
+              onPressed: () {
+                setState(() => _indice = (_indice - 1 + _cenas.length) % _cenas.length);
+                _iniciarTimer();
+              },
               icon: const Icon(Icons.chevron_left_rounded),
             ),
             FilledButton.tonalIcon(
@@ -279,7 +282,10 @@ class _PreviewModuloConteudoState extends State<_PreviewModuloConteudo> {
             IconButton.filled(
               tooltip: 'Próximo',
               style: IconButton.styleFrom(backgroundColor: cor),
-              onPressed: () => setState(() => _indice = (_indice + 1) % _cenas.length),
+              onPressed: () {
+                setState(() => _indice = (_indice + 1) % _cenas.length);
+                _iniciarTimer();
+              },
               icon: const Icon(Icons.chevron_right_rounded),
             ),
           ],
@@ -388,7 +394,8 @@ class _VisualDaCena extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(l.nome, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                      Flexible(child: Text(l.nome, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13))),
+                      const SizedBox(width: Espaco.p),
                       Text(l.texto, style: t.bodySmall?.copyWith(fontWeight: FontWeight.w700)),
                     ],
                   ),
@@ -396,7 +403,7 @@ class _VisualDaCena extends StatelessWidget {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(6),
                     child: LinearProgressIndicator(
-                      value: (l.valor / linhas.first.valor).clamp(0.05, 1.0),
+                      value: (linhas.isEmpty || linhas.first.valor <= 0 ? 0.05 : l.valor / linhas.first.valor).clamp(0.05, 1.0),
                       minHeight: 8,
                       color: cor,
                       backgroundColor: Cores.borda,

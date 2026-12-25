@@ -145,11 +145,17 @@ class Cotacao {
   final List<String> requisicoes;
   final bool fechada;
 
-  /// Fornecedor com o menor preço de cada item.
+  /// Fornecedor com o menor preço de cada item (empate: menor prazo de entrega).
   Map<String, String> vencedores() => {
     for (final i in itens)
       if (propostas.any((p) => p.precos.containsKey(i.item)))
-        i.item: (propostas.where((p) => p.precos.containsKey(i.item)).toList()..sort((a, b) => a.precos[i.item]!.compareTo(b.precos[i.item]!))).first.fornecedor,
+        i.item: (propostas.where((p) => p.precos.containsKey(i.item)).toList()
+              ..sort((a, b) {
+                final cmp = a.precos[i.item]!.compareTo(b.precos[i.item]!);
+                return cmp != 0 ? cmp : a.prazoDias.compareTo(b.prazoDias);
+              }))
+            .first
+            .fornecedor,
   };
 
   double menorPreco(String item) => propostas.where((p) => p.precos.containsKey(item)).map((p) => p.precos[item]!).fold(double.infinity, (a, b) => a < b ? a : b);
@@ -216,6 +222,7 @@ class PedidoCompra {
     required this.linhas,
     required this.emissao,
     required this.previsao,
+    this.frete = 0,
     this.etapa = EtapaPedido.emitido,
     this.cotacao,
     this.notaFiscal,
@@ -229,6 +236,7 @@ class PedidoCompra {
   final String codigo;
   final String fornecedor;
   final List<LinhaPedido> linhas;
+  final double frete;
   final DateTime emissao;
   final DateTime previsao;
   final EtapaPedido etapa;
@@ -240,18 +248,21 @@ class PedidoCompra {
   final bool cancelado;
   final String? motivoCancelamento;
 
-  double get total => linhas.fold(0, (s, l) => s + l.quantidade * l.preco);
+  double get total => linhas.fold(frete, (s, l) => s + l.quantidade * l.preco);
 
   bool atrasado(DateTime hoje) => !cancelado && etapa != EtapaPedido.recebido && previsao.isBefore(DateTime(hoje.year, hoje.month, hoje.day));
 
   int diasAtraso(DateTime hoje) => atrasado(hoje) ? DateTime(hoje.year, hoje.month, hoje.day).difference(previsao).inDays : 0;
 
   PedidoCompra avancar({String? quem, String? notaFiscal, DateTime? quando}) {
+    if (cancelado) throw StateError('Pedido cancelado não pode avançar.');
+    if (etapa == EtapaPedido.recebido) throw StateError('Este pedido já foi recebido.');
     final prox = EtapaPedido.values[(etapa.index + 1).clamp(0, EtapaPedido.values.length - 1)];
     return PedidoCompra(
       codigo: codigo,
       fornecedor: fornecedor,
       linhas: linhas,
+      frete: frete,
       emissao: emissao,
       previsao: previsao,
       etapa: prox,
@@ -309,6 +320,7 @@ class HistoricoPreco {
   static List<HistoricoPreco> dosPedidos(Iterable<PedidoCompra> pedidos) {
     final porItem = <String, List<CompraDoItem>>{};
     for (final p in pedidos) {
+      if (p.cancelado) continue;
       for (final l in p.linhas) {
         porItem.putIfAbsent(l.item, () => []).add((data: p.emissao, fornecedor: p.fornecedor, preco: l.preco, quantidade: l.quantidade, pedido: p.codigo));
       }

@@ -1,6 +1,7 @@
 import 'package:cadastros/cadastros.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
 import '../dados/providers.dart';
@@ -30,6 +31,38 @@ class _Detalhe extends ConsumerWidget {
     if (c == null) return const EstadoVazio(titulo: 'Cotação não encontrada', texto: 'Ela pode ter sido fechada.', icone: Icons.request_quote_outlined);
     final venc = c.vencedores();
     final vencedores = {for (final v in venc.values) v};
+    final veValores = podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider));
+
+    Future<void> tentarFechar() async {
+      String? justificativa;
+      if (!c.temTresPropostas && c.totalVencedor() > RegrasCompra.exigeTresCotacoes) {
+        final ctrl = TextEditingController();
+        final confirmou = await mostrarModal<bool>(
+          context,
+          titulo: 'Justificativa obrigatória',
+          subtitulo: 'Acima de ${Formato.moeda(RegrasCompra.exigeTresCotacoes, casas: 0)} com menos de 3 respostas: explique por que está fechando.',
+          conteudo: (_) => TextField(controller: ctrl, minLines: 3, maxLines: 5, decoration: const InputDecoration(labelText: 'Justificativa (mínimo 10 caracteres)', alignLabelWithHint: true)),
+          acoes: (ctx) => [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Fechar cotação')),
+          ],
+        );
+        justificativa = ctrl.text.trim();
+        ctrl.dispose();
+        if (confirmou != true) return;
+      }
+      try {
+        ref.read(cotacoesProvider.notifier).fechar(c.codigo, justificativa: justificativa);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cotação fechada e pedidos gerados para os vencedores.')));
+        }
+      } catch (e) {
+        if (context.mounted) {
+          final msg = e is ArgumentError ? '${e.message}' : e is StateError ? e.message : '$e';
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+        }
+      }
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -59,9 +92,12 @@ class _Detalhe extends ConsumerWidget {
         Secao(
           titulo: 'Fornecedores',
           subtitulo: '${c.respondidas} de ${c.propostas.length} responderam',
-          acao: c.fechada
-              ? const Etiqueta('Fechada', cor: Cores.sucesso)
-              : Wrap(
+          acao: c.fechada ? const Etiqueta('Fechada', cor: Cores.sucesso) : null,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (!c.fechada) ...[
+                Wrap(
                   spacing: Espaco.p,
                   runSpacing: Espaco.xs,
                   children: [
@@ -71,24 +107,25 @@ class _Detalhe extends ConsumerWidget {
                       label: const Text('Enviar para todos'),
                     ),
                     FilledButton.tonal(
-                      onPressed: c.respondidas == 0
-                          ? null
-                          : () {
-                              ref.read(cotacoesProvider.notifier).fechar(c.codigo);
-                              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cotação fechada e pedidos gerados para os vencedores.')));
-                            },
+                      onPressed: c.respondidas == 0 ? null : tentarFechar,
                       child: const Text('Fechar e gerar pedidos'),
                     ),
                   ],
                 ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (final p in c.propostas) _LinhaProposta(cotacao: c, proposta: p, vencedor: vencedores.contains(p.fornecedor)),
+                const SizedBox(height: Espaco.m),
+              ],
+              for (final p in c.propostas)
+                _LinhaProposta(
+                  cotacao: c,
+                  proposta: p,
+                  vencedor: vencedores.contains(p.fornecedor),
+                  itensVencidos: venc.values.where((v) => v == p.fornecedor).length,
+                  veValores: veValores,
+                ),
             ],
           ),
         ),
-        if (c.respondidas > 0) ...[const SizedBox(height: Espaco.m), MapaComparativo(cotacao: c)],
+        if (c.respondidas > 0 && veValores) ...[const SizedBox(height: Espaco.m), MapaComparativo(cotacao: c)],
       ],
     );
   }
@@ -96,10 +133,12 @@ class _Detalhe extends ConsumerWidget {
 
 /// Um fornecedor da cotação: situação, o que respondeu e o que fazer.
 class _LinhaProposta extends ConsumerWidget {
-  const _LinhaProposta({required this.cotacao, required this.proposta, required this.vencedor});
+  const _LinhaProposta({required this.cotacao, required this.proposta, required this.vencedor, required this.itensVencidos, required this.veValores});
   final Cotacao cotacao;
   final Proposta proposta;
   final bool vencedor;
+  final int itensVencidos;
+  final bool veValores;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -127,13 +166,19 @@ class _LinhaProposta extends ConsumerWidget {
               if (c.fechada && vencedor)
                 const Etiqueta('Vencedor', cor: Cores.sucesso)
               else if (!c.fechada && p.respondida && vencedor)
-                const Etiqueta('Melhor preço', cor: Cores.sucesso, icone: Icons.workspace_premium_outlined)
+                Etiqueta(
+                  itensVencidos >= c.itens.length ? 'Melhor preço' : 'Vence $itensVencidos de ${c.itens.length}',
+                  cor: Cores.sucesso,
+                  icone: Icons.workspace_premium_outlined,
+                )
               else
                 Etiqueta(selo, cor: cor),
             ],
           ),
           Text(
-            p.respondida ? '${Formato.moeda(total)} · entrega em ${p.prazoDias} dias${p.frete > 0 ? ' · frete ${Formato.moeda(p.frete)}' : ''}' : 'Entrega em ${p.prazoDias} dias · sem preço ainda',
+            p.respondida
+                ? '${veValores ? '${Formato.moeda(total)} · ' : ''}entrega em ${Formato.plural(p.prazoDias, 'dia')}${veValores && p.frete > 0 ? ' · frete ${Formato.moeda(p.frete)}' : ''}'
+                : 'Entrega em ${Formato.plural(p.prazoDias, 'dia')} · sem preço ainda',
             style: t.bodySmall,
           ),
           const SizedBox(height: Espaco.p),

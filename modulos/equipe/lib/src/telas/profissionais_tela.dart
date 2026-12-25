@@ -113,7 +113,9 @@ class _ProfissionaisTelaState extends ConsumerState<ProfissionaisTela> {
   }
 
   static String _iniciais(String nome) {
-    final partes = nome.trim().split(RegExp(r'\s+'));
+    final limpo = nome.trim();
+    if (limpo.isEmpty) return '?';
+    final partes = limpo.split(RegExp(r'\s+'));
     return partes.length == 1 ? partes.first[0].toUpperCase() : (partes.first[0] + partes.last[0]).toUpperCase();
   }
 }

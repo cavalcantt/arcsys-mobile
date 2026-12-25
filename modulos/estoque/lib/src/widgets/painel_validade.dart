@@ -68,26 +68,28 @@ class _PainelValidadeState extends ConsumerState<PainelValidade> {
         Text('Sai primeiro o que vence antes; vencido vai para descarte', style: t.bodySmall),
         const SizedBox(height: Espaco.g),
 
-        IntrinsicHeight(
-          child: Row(
-            children: [
-              Expanded(
-                child: _Numero(icone: Icons.block_rounded, cor: Cores.perigo, rotulo: 'Vencido', valor: Formato.moedaCurta(valor(const [1])), detalhe: Formato.plural(na(const [1]).length, 'lote')),
-              ),
-              const SizedBox(width: Espaco.m),
-              Expanded(
-                child: _Numero(
-                  icone: Icons.timer_outlined,
-                  cor: Cores.alerta,
-                  rotulo: 'Vence em 30 dias',
-                  valor: Formato.moedaCurta(valor(const [2])),
-                  detalhe: Formato.plural(na(const [2]).length, 'lote'),
+        if (podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider))) ...[
+          IntrinsicHeight(
+            child: Row(
+              children: [
+                Expanded(
+                  child: _Numero(icone: Icons.block_rounded, cor: Cores.perigo, rotulo: 'Vencido', valor: Formato.moedaCurta(valor(const [1])), detalhe: Formato.plural(na(const [1]).length, 'lote')),
                 ),
-              ),
-            ],
+                const SizedBox(width: Espaco.m),
+                Expanded(
+                  child: _Numero(
+                    icone: Icons.timer_outlined,
+                    cor: Cores.alerta,
+                    rotulo: 'Vence em 30 dias',
+                    valor: Formato.moedaCurta(valor(const [2])),
+                    detalhe: Formato.plural(na(const [2]).length, 'lote'),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: Espaco.g),
+          const SizedBox(height: Espaco.g),
+        ],
 
         TextField(
           onChanged: (v) => setState(() => _busca = v),

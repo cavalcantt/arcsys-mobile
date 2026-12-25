@@ -51,7 +51,7 @@ String seloMovimento(TipoMovimento t) => switch (t) {
 
 /// Linha do movimento: o selo diz o tipo, o título diz o quê e quanto, e o
 /// texto diz quem fez, onde e qual lote saiu.
-EventoLinha eventoDoMovimento(Movimento m, Cadastros c, MotorEstoque motor) {
+EventoLinha eventoDoMovimento(Movimento m, Cadastros c, MotorEstoque motor, {bool mostrarValor = true}) {
   final i = c.item(m.item);
   final q = '${Formato.quantidade(m.quantidade.abs())} ${i?.unidade ?? ''}';
   final quem = m.quem;
@@ -59,7 +59,7 @@ EventoLinha eventoDoMovimento(Movimento m, Cadastros c, MotorEstoque motor) {
     TipoMovimento.entrada => '$quem colocou no ${nomeLocal(c, m.destino)}',
     TipoMovimento.saida => '$quem tirou do ${nomeLocal(c, m.origem)}${m.setor == null ? '' : ' para ${c.setor(m.setor!)?.nome ?? m.setor}'}',
     TipoMovimento.consumoServico => '$quem tirou do ${nomeLocal(c, m.origem)} para ${m.documento ?? 'o serviço'}',
-    TipoMovimento.transferencia => '$quem levou do ${nomeLocal(c, m.origem)} para o ${nomeLocal(c, m.destino)}',
+    TipoMovimento.transferencia => '$quem levou de ${nomeLocal(c, m.origem)} para ${nomeLocal(c, m.destino)}',
     TipoMovimento.ajuste => '$quem ajustou no ${nomeLocal(c, m.destino)}',
     TipoMovimento.descarte => '$quem descartou do ${nomeLocal(c, m.origem)}',
   };
@@ -79,7 +79,7 @@ EventoLinha eventoDoMovimento(Movimento m, Cadastros c, MotorEstoque motor) {
     titulo: '$q · ${i?.rotulo ?? m.item}',
     subtitulo: detalhes.join(' · '),
     quando: m.quando,
-    valor: m.tipo == TipoMovimento.transferencia ? null : '${entra ? '+' : '-'} ${Formato.moeda(valor, casas: 0)}',
+    valor: !mostrarValor || m.tipo == TipoMovimento.transferencia ? null : '${entra ? '+' : '-'} ${Formato.moeda(valor, casas: 0)}',
   );
 }
 

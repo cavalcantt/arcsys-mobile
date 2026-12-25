@@ -64,10 +64,15 @@ class PilulaBarra extends StatelessWidget {
                               ),
                           ],
                         ),
-                        Text(
-                          d.rotulo,
-                          maxLines: 1,
-                          style: TextStyle(fontSize: 11, height: 1.2, fontWeight: i == atual ? FontWeight.w700 : FontWeight.w500, color: i == atual ? cor : Cores.textoSuave),
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              d.rotulo,
+                              maxLines: 1,
+                              style: TextStyle(fontSize: 11, height: 1.2, fontWeight: i == atual ? FontWeight.w700 : FontWeight.w500, color: i == atual ? cor : Cores.textoSuave),
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -153,9 +158,13 @@ class SeletorVisaoCelular extends StatelessWidget {
             children: [
               Icon(icone, size: 18, color: ativo ? cor : Cores.textoSuave),
               const SizedBox(width: 6),
-              Text(
-                rotulo,
-                style: TextStyle(fontSize: 13, fontWeight: ativo ? FontWeight.w700 : FontWeight.w500, color: ativo ? cor : Cores.textoSuave),
+              Flexible(
+                child: Text(
+                  rotulo,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 13, fontWeight: ativo ? FontWeight.w700 : FontWeight.w500, color: ativo ? cor : Cores.textoSuave),
+                ),
               ),
             ],
           ),

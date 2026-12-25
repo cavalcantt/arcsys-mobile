@@ -70,10 +70,10 @@ class PainelComprasCelular extends ConsumerWidget {
         ),
       for (final c in abertas.where((c) => c.respondidas < c.propostas.length))
         AlertaCelular(
-          etiqueta: 'Faltam ${c.propostas.length - c.respondidas}',
+          etiqueta: (c.propostas.length - c.respondidas) == 1 ? 'Falta 1' : 'Faltam ${c.propostas.length - c.respondidas}',
           cor: Cores.info,
           titulo: c.codigo,
-          texto: '${c.respondidas} de ${c.propostas.length} fornecedores responderam. Cobre pelo WhatsApp.',
+          texto: '${c.respondidas} de ${Formato.plural(c.propostas.length, 'fornecedor', 'fornecedores')} responderam. Cobre pelo WhatsApp.',
           aoTocar: () => abrirDetalheCotacao(context, ref, c.codigo),
         ),
     ];
@@ -94,7 +94,13 @@ class PainelComprasCelular extends ConsumerWidget {
           ),
           ParCelular(
             a: MiniCelular(icone: Icons.approval_outlined, cor: emitidos.isEmpty ? Cores.sucesso : Cores.alerta, valor: '${emitidos.length}', rotulo: 'Para aprovar', aoTocar: () => context.go('/compras/pedidos')),
-            b: MiniCelular(icone: Icons.schedule_rounded, cor: atrasados.isEmpty ? Cores.sucesso : Cores.perigo, valor: '${atrasados.length}', rotulo: 'Entregas atrasadas', aoTocar: () => context.go('/compras/pedidos')),
+            b: MiniCelular(
+              icone: Icons.schedule_rounded,
+              cor: atrasados.isEmpty ? Cores.sucesso : Cores.perigo,
+              valor: '${atrasados.length}',
+              rotulo: atrasados.length == 1 ? 'Entrega atrasada' : 'Entregas atrasadas',
+              aoTocar: () => context.go('/compras/pedidos'),
+            ),
           ),
           ParCelular(
             a: MiniCelular(icone: Icons.local_shipping_outlined, cor: Theme.of(context).colorScheme.primary, valor: Formato.moedaCurta(aCaminho.fold(0.0, (s, p) => s + p.total)), rotulo: 'A caminho', aoTocar: () => context.go('/compras/pedidos')),
@@ -233,7 +239,7 @@ class _CotacoesCelularState extends ConsumerState<CotacoesCelular> {
                           ],
                         ),
                       ),
-                      if (c.respondidas > 0)
+                      if (c.respondidas > 0 && podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider)))
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
@@ -337,7 +343,8 @@ class _PedidosCelularState extends ConsumerState<PedidosCelular> {
                   Row(
                     children: [
                       Expanded(child: Text('Previsão ${Formato.data(p.previsao)}${p.notaFiscal == null ? '' : ' · ${p.notaFiscal}'}', style: t.bodySmall)),
-                      Text(Formato.moeda(p.total, casas: 0), style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+                      if (podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider)))
+                        Text(Formato.moeda(p.total, casas: 0), style: t.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
                     ],
                   ),
                   if (p.etapa != EtapaPedido.recebido) ...[

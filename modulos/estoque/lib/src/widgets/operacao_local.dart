@@ -163,13 +163,13 @@ class ConsultaLocal extends ConsumerWidget {
                       children: [
                         Text(i.rotulo, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
                         Text('${Formato.quantidade(motor.saldoItem(i.codigo, local: local))} ${i.unidade} aqui · mínimo ${Formato.quantidade(i.minimo)}', style: t.bodySmall),
+                        if (alertas[i.codigo] != null) ...[
+                          const SizedBox(height: 4),
+                          EtiquetaAlerta(alertas[i.codigo]!.tipo.rotulo, cor: corAlerta(alertas[i.codigo]!.tipo), explicacao: alertas[i.codigo]!.explicacao),
+                        ],
                       ],
                     ),
                   ),
-                  if (alertas[i.codigo] != null) ...[
-                    EtiquetaAlerta(alertas[i.codigo]!.tipo.rotulo, cor: corAlerta(alertas[i.codigo]!.tipo), explicacao: alertas[i.codigo]!.explicacao),
-                    const SizedBox(width: Espaco.p),
-                  ],
                   IconButton(tooltip: 'Saída deste item', onPressed: () => aoEscolher('saida', i.codigo), icon: const Icon(Icons.north_east_rounded)),
                   IconButton(tooltip: 'Entrada deste item', onPressed: () => aoEscolher('entrada', i.codigo), icon: const Icon(Icons.south_west_rounded)),
                 ],

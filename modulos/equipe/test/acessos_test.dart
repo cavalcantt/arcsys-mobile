@@ -41,21 +41,36 @@ void main() {
     addTearDown(c.dispose);
     final n = c.read(profissionaisProvider.notifier);
     expect(c.read(profissionaisProvider).first.nome, 'Guilherme Cardassi');
-    expect(n.proximoCodigo(), '6');
+    expect(n.proximoCodigo(), '8');
 
-    expect(() => n.salvar(const Profissional(codigo: '6', nome: 'Al', cargo: Cargo.operacional, modulos: {ModuloId.almoxarifado})), throwsArgumentError);
-    expect(() => n.salvar(const Profissional(codigo: '6', nome: 'Ana Souza', cargo: Cargo.operacional, modulos: {ModuloId.almoxarifado}, cpf: '111.111.111-11')), throwsArgumentError);
-    expect(() => n.salvar(const Profissional(codigo: '6', nome: 'Ana Souza', cargo: Cargo.operacional, modulos: {})), throwsArgumentError);
+    expect(() => n.salvar(const Profissional(codigo: '8', nome: 'Al', cargo: Cargo.operacional, modulos: {ModuloId.almoxarifado})), throwsArgumentError);
+    expect(() => n.salvar(const Profissional(codigo: '8', nome: 'Ana Souza', cargo: Cargo.operacional, modulos: {ModuloId.almoxarifado}, cpf: '111.111.111-11')), throwsArgumentError);
+    expect(() => n.salvar(const Profissional(codigo: '8', nome: 'Ana Souza', cargo: Cargo.operacional, modulos: {})), throwsArgumentError);
+    expect(() => n.salvar(const Profissional(codigo: '8', nome: 'Ana Souza', cargo: Cargo.operacional, modulos: {ModuloId.almoxarifado}, email: 'email-invalido')), throwsArgumentError);
 
-    n.salvar(const Profissional(codigo: '6', nome: ' Ana Souza ', cargo: Cargo.operacional, modulos: {ModuloId.almoxarifado}, cpf: '529.982.247-25'));
+    n.salvar(const Profissional(codigo: '8', nome: ' Ana Souza ', cargo: Cargo.operacional, modulos: {ModuloId.almoxarifado}, cpf: '529.982.247-25', email: 'ana@empresa.com'));
     expect(c.read(profissionaisProvider).last.nome, 'Ana Souza');
     expect(
-      () => n.salvar(const Profissional(codigo: '7', nome: 'Outra Pessoa', cargo: Cargo.operacional, modulos: {ModuloId.almoxarifado}, cpf: '52998224725')),
+      () => n.salvar(const Profissional(codigo: '9', nome: 'Outra Pessoa', cargo: Cargo.operacional, modulos: {ModuloId.almoxarifado}, cpf: '52998224725')),
       throwsArgumentError,
       reason: 'CPF repetido',
     );
+    expect(
+      () => n.salvar(const Profissional(codigo: '9', nome: 'Outra Pessoa', cargo: Cargo.operacional, modulos: {ModuloId.almoxarifado}, email: 'ANA@EMPRESA.COM')),
+      throwsArgumentError,
+      reason: 'E-mail repetido',
+    );
 
-    n.alternar('6');
+    n.alternar('8');
     expect(c.read(profissionaisProvider).last.ativo, isFalse);
+  });
+
+  test('cargosEmpresa inclui cargos financeiros, RH, manutenção e motorista', () {
+    expect(cargosEmpresa, containsAll([
+      Cargo.analistaFinanceiro,
+      Cargo.analistaRh,
+      Cargo.tecnicoManutencao,
+      Cargo.motorista,
+    ]));
   });
 }

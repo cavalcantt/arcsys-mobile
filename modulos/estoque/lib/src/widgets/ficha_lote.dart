@@ -29,6 +29,10 @@ Future<void> abrirFichaLote(BuildContext context, WidgetRef ref, Saldo saldo) as
       ? Cores.alerta
       : Cores.sucesso;
   final valor = saldo.quantidade * motor.custoMedio(saldo.item);
+  final u = ref.read(usuarioProvider);
+  final perms = ref.read(permissoesSistemaProvider);
+  final veValores = podeFazer(u, PermissaoSistema.verValores, perms);
+  final podeAjustar = podeFazer(u, PermissaoSistema.ajustarEstoque, perms);
 
   final escolha = await mostrarCartaoAcao<_Saida>(
     context,
@@ -43,7 +47,7 @@ Future<void> abrirFichaLote(BuildContext context, WidgetRef ref, Saldo saldo) as
           _Linha('Validade', saldo.validade == null ? 'sem validade' : Formato.data(saldo.validade!)),
           _Linha('Onde está', nomeLocal(cad, saldo.local)),
           _Linha('Quantidade', '${Formato.quantidade(saldo.quantidade)} ${item?.unidade ?? ''}'),
-          _Linha('Valor pelo custo médio', Formato.moeda(valor)),
+          if (veValores) _Linha('Valor pelo custo médio', Formato.moeda(valor)),
           if (saldo.entrouEm != null) _Linha('Entrou em', Formato.data(saldo.entrouEm!)),
           if (item == null) ...[
             const SizedBox(height: Espaco.p),
@@ -55,8 +59,8 @@ Future<void> abrirFichaLote(BuildContext context, WidgetRef ref, Saldo saldo) as
           ],
         ],
       ),
-      principal: vencido ? 'Descartar' : 'Dar saída',
-      aoPrincipal: () => Navigator.pop(ctx, vencido ? _Saida.descartar : _Saida.saida),
+      principal: vencido ? (podeAjustar ? 'Descartar' : 'Fechar') : 'Dar saída',
+      aoPrincipal: () => Navigator.pop(ctx, vencido ? (podeAjustar ? _Saida.descartar : null) : _Saida.saida),
       secundario: item == null ? null : 'Ver o item',
       aoSecundario: item == null ? null : () => Navigator.pop(ctx, _Saida.ficha),
     ),
@@ -80,10 +84,11 @@ void _descartar(BuildContext context, WidgetRef ref, Saldo saldo) {
     return;
   }
   try {
-    ref.read(acoesEstoqueProvider).descartar(item: saldo.item, local: saldo.local, lote: lote, motivo: 'Vencido');
+    ref.read(acoesEstoqueProvider).descartar(item: saldo.item, local: saldo.local, lote: lote, motivo: 'Vencido na prateleira');
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Lote $lote descartado e registrado.')));
-  } on ArgumentError catch (e) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${e.message}')));
+  } catch (e) {
+    final msg = e is ArgumentError ? '${e.message}' : e is StateError ? e.message : '$e';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
   }
 }
 

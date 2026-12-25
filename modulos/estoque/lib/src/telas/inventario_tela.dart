@@ -3,8 +3,10 @@ import 'dart:math';
 import 'package:cadastros/cadastros.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
+import '../dados/banco.dart';
 import '../dados/providers.dart';
 import '../dominio/inventario.dart';
 import '../dominio/motor.dart';
@@ -32,17 +34,22 @@ class InventarioTela extends ConsumerStatefulWidget {
 }
 
 class _InventarioTelaState extends ConsumerState<InventarioTela> {
-  String _local = 'PRE';
+  String? _local;
 
   @override
   Widget build(BuildContext context) {
     // celular: a contagem cabe na mão — nome em cima, menos e mais embaixo
     if (MediaQuery.sizeOf(context).shortestSide < Quebra.celular) return const PainelInventario();
     final cad = ref.watch(cadastrosProvider);
+    final config = ref.watch(configuracaoProvider);
     final motor = ref.watch(motorProvider);
     final contagens = ref.watch(inventariosProvider);
     final aberta = contagens.where((c) => !c.finalizada).firstOrNull;
     final fechadas = contagens.where((c) => c.finalizada).toList();
+    final locais = cad.locaisAtivos;
+    final localAtual = (_local != null && locais.any((l) => l.codigo == _local))
+        ? _local!
+        : (locais.any((l) => l.codigo == config.localPadrao) ? config.localPadrao : (locais.firstOrNull?.codigo ?? config.localPadrao));
 
     final celular = MediaQuery.sizeOf(context).width < Quebra.celular;
     return TelaPadrao(
@@ -77,15 +84,15 @@ class _InventarioTelaState extends ConsumerState<InventarioTela> {
                   const SizedBox(height: Espaco.g),
                   DropdownButtonFormField<String>(
                     isExpanded: true,
-                    initialValue: _local,
+                    initialValue: locais.any((l) => l.codigo == localAtual) ? localAtual : null,
                     decoration: const InputDecoration(labelText: 'Local'),
-                    items: [for (final l in cad.locais) DropdownMenuItem(value: l.codigo, child: Text(l.nome))],
-                    onChanged: (v) => setState(() => _local = v ?? _local),
+                    items: [for (final l in locais) DropdownMenuItem(value: l.codigo, child: Text(l.nome))],
+                    onChanged: (v) => setState(() => _local = v ?? localAtual),
                   ),
                   const SizedBox(height: Espaco.m),
                   FilledButton.icon(
                     style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(50), shape: const StadiumBorder()),
-                    onPressed: () => ref.read(inventariosProvider.notifier).abrir(_local),
+                    onPressed: locais.isEmpty ? null : () => ref.read(inventariosProvider.notifier).abrir(localAtual),
                     icon: const Icon(Icons.fact_check_outlined, size: 18),
                     label: const Text('Abrir contagem'),
                   ),
@@ -107,14 +114,14 @@ class _InventarioTelaState extends ConsumerState<InventarioTela> {
                         width: 240,
                         child: DropdownButtonFormField<String>(
                           isExpanded: true,
-                          initialValue: _local,
+                          initialValue: locais.any((l) => l.codigo == localAtual) ? localAtual : null,
                           decoration: const InputDecoration(labelText: 'Local', isDense: true),
-                          items: [for (final l in cad.locais) DropdownMenuItem(value: l.codigo, child: Text(l.nome))],
-                          onChanged: (v) => setState(() => _local = v ?? _local),
+                          items: [for (final l in locais) DropdownMenuItem(value: l.codigo, child: Text(l.nome))],
+                          onChanged: (v) => setState(() => _local = v ?? localAtual),
                         ),
                       ),
                       FilledButton.icon(
-                        onPressed: () => ref.read(inventariosProvider.notifier).abrir(_local),
+                        onPressed: locais.isEmpty ? null : () => ref.read(inventariosProvider.notifier).abrir(localAtual),
                         icon: const Icon(Icons.fact_check_outlined, size: 18),
                         label: const Text('Abrir contagem'),
                       ),
@@ -150,24 +157,26 @@ class _Contagem extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final t = Theme.of(context).textTheme;
     final n = ref.read(inventariosProvider.notifier);
+    final bancoAtivo = ref.watch(bancoAtivoProvider);
     return Secao(
       titulo: '${contagem.codigo} · ${nomeLocal(cad, contagem.local)}',
       subtitulo: '${contagem.contados.length} de ${contagem.itens.length} itens contados',
       acao: Wrap(
         spacing: Espaco.p,
         children: [
-          TextButton(
-            onPressed: () {
-              // Demonstração: conta tudo com o saldo do sistema e umas poucas diferenças.
-              final r = Random(contagem.codigo.hashCode);
-              for (final i in contagem.itens) {
-                final s = motor.saldoItem(i, local: contagem.local);
-                final d = r.nextInt(10) == 0 ? (r.nextBool() ? 1 : -1) : 0;
-                n.contar(contagem.codigo, i, max(0, s + d).toDouble());
-              }
-            },
-            child: const Text('Contar tudo (demonstração)'),
-          ),
+          if (!bancoAtivo)
+            TextButton(
+              onPressed: () {
+                // Demonstração: conta tudo com o saldo do sistema e umas poucas diferenças.
+                final r = Random(contagem.codigo.hashCode);
+                for (final i in contagem.itens) {
+                  final s = motor.saldoItem(i, local: contagem.local);
+                  final d = r.nextInt(10) == 0 ? (r.nextBool() ? 1 : -1) : 0;
+                  n.contar(contagem.codigo, i, max(0, s + d).toDouble());
+                }
+              },
+              child: const Text('Contar tudo (demonstração)'),
+            ),
           FilledButton(onPressed: contagem.contados.isEmpty ? null : () => _fechar(context, ref), child: const Text('Fechar contagem')),
         ],
       ),
@@ -207,6 +216,7 @@ class _Contagem extends ConsumerWidget {
   void _fechar(BuildContext context, WidgetRef ref) {
     final motivo = TextEditingController(text: 'Diferença encontrada na contagem');
     final difs = contagem.diferencas(motor).where((d) => d.diferenca.abs() > 1e-9).toList();
+    final verValores = podeFazer(ref.read(usuarioProvider), PermissaoSistema.verValores, ref.read(permissoesSistemaProvider));
     mostrarModal<void>(
       context,
       titulo: 'Fechar ${contagem.codigo}',
@@ -215,7 +225,7 @@ class _Contagem extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (difs.isEmpty) const DicaSistema(texto: 'Tudo bateu com o sistema. Nenhum ajuste será lançado.'),
-          for (final d in difs) _LinhaDiferenca(d: d, cad: cad),
+          for (final d in difs) _LinhaDiferenca(d: d, cad: cad, verValores: verValores),
           const SizedBox(height: Espaco.g),
           TextField(
             controller: motivo,
@@ -239,9 +249,10 @@ class _Contagem extends ConsumerWidget {
 }
 
 class _LinhaDiferenca extends StatelessWidget {
-  const _LinhaDiferenca({required this.d, required this.cad});
+  const _LinhaDiferenca({required this.d, required this.cad, this.verValores = true});
   final DiferencaContagem d;
   final Cadastros cad;
+  final bool verValores;
 
   @override
   Widget build(BuildContext context) {
@@ -254,7 +265,7 @@ class _LinhaDiferenca extends StatelessWidget {
           Expanded(child: Text(cad.item(d.item)?.rotulo ?? d.item, style: t.bodyMedium)),
           Text('sistema ${Formato.quantidade(d.sistema)} · contado ${Formato.quantidade(d.contado)}', style: t.bodySmall),
           const SizedBox(width: Espaco.m),
-          Etiqueta('${d.diferenca > 0 ? '+' : ''}${Formato.quantidade(d.diferenca)} · ${Formato.moeda(d.valor, casas: 0)}', cor: cor),
+          Etiqueta(verValores ? '${d.diferenca > 0 ? '+' : ''}${Formato.quantidade(d.diferenca)} · ${Formato.moeda(d.valor, casas: 0)}' : '${d.diferenca > 0 ? '+' : ''}${Formato.quantidade(d.diferenca)}', cor: cor),
         ],
       ),
     );

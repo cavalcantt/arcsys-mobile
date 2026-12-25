@@ -227,6 +227,8 @@ class _AssistenteState extends ConsumerState<_Assistente> {
     final vazio = pocket.mensagens.isEmpty;
     final processando = pocket.estado == EstadoPocketAi.processando;
     final podeEnviar = _campo.text.trim().isNotEmpty && !processando;
+    final verValores = podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider));
+    final sugestoes = verValores ? _sugestoes : _sugestoes.where((a) => a != AssuntoPergunta.valor).toList();
 
     return Column(
       children: [
@@ -281,6 +283,7 @@ class _AssistenteState extends ConsumerState<_Assistente> {
             aoConfirmar: (id) => ref.read(pocketAiControladorProvider.notifier).confirmarOperacao(id),
             aoCancelar: (id) => ref.read(pocketAiControladorProvider.notifier).cancelarOperacao(id),
             aoAbrirQr: _mostrarQrDialog,
+            sugestoes: sugestoes,
           ),
         ),
 
@@ -291,10 +294,10 @@ class _AssistenteState extends ConsumerState<_Assistente> {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: Espaco.g),
-              itemCount: _sugestoes.length,
+              itemCount: sugestoes.length,
               separatorBuilder: (_, _) => const SizedBox(width: Espaco.p),
               itemBuilder: (_, i) => Center(
-                child: ActionChip(label: Text(_sugestoes[i].texto), onPressed: () => _sugerir(_sugestoes[i].texto)),
+                child: ActionChip(label: Text(sugestoes[i].texto), onPressed: () => _sugerir(sugestoes[i].texto)),
               ),
             ),
           ),
@@ -364,6 +367,7 @@ class _ListaConversa extends StatelessWidget {
     required this.aoConfirmar,
     required this.aoCancelar,
     required this.aoAbrirQr,
+    required this.sugestoes,
   });
 
   final PocketAiEstado pocket;
@@ -374,6 +378,7 @@ class _ListaConversa extends StatelessWidget {
   final ValueChanged<String> aoConfirmar;
   final ValueChanged<String> aoCancelar;
   final ValueChanged<RelatorioPocketAi> aoAbrirQr;
+  final List<AssuntoPergunta> sugestoes;
 
   @override
   Widget build(BuildContext context) {
@@ -388,7 +393,7 @@ class _ListaConversa extends StatelessWidget {
               'Gere o QR Code da Luva Nitrílica M',
               'Solicite 5 caixas de Luva Nitrílica G para Filial Birigui',
             ]
-          : [for (final a in _sugestoes) a.texto];
+          : [for (final a in sugestoes) a.texto];
 
       return ListView(
         padding: const EdgeInsets.fromLTRB(Espaco.g, Espaco.xg, Espaco.g, Espaco.g),
@@ -724,10 +729,18 @@ class _Sugestao extends StatelessWidget {
 }
 
 /// Monta a resposta local: interpreta a pergunta e busca os números de agora.
-Resposta responder(String pergunta, {required Cadastros cadastros, required MotorEstoque motor, required List<AlertaEstoque> alertas, required DateTime hoje}) {
+Resposta responder(String pergunta, {required Cadastros cadastros, required MotorEstoque motor, required List<AlertaEstoque> alertas, required DateTime hoje, bool verValores = true}) {
   final lida = interpretarPergunta(pergunta, cadastros);
   switch (lida.assunto) {
     case AssuntoPergunta.valor:
+      if (!verValores) {
+        return (
+          texto: 'Valores em reais ficam restritos a perfis com permissão financeira ou de gestão.',
+          linhas: const [],
+          caminho: null,
+          rotuloCaminho: null,
+        );
+      }
       final porCategoria = <String, double>{};
       for (final i in cadastros.itens) {
         final v = motor.valorItem(i.codigo);
@@ -786,8 +799,14 @@ Resposta responder(String pergunta, {required Cadastros cadastros, required Moto
       if (parados.isEmpty) return (texto: 'Nada parado: tudo que está guardado teve movimento.', linhas: const [], caminho: null, rotuloCaminho: null);
       final valor = parados.fold(0.0, (s, a) => s + motor.valorItem(a.item));
       return (
-        texto: '${Formato.plural(parados.length, 'item', 'itens')} sem giro, ${Formato.moeda(valor)} parados.',
-        linhas: [for (final a in parados.take(8)) (titulo: cadastros.item(a.item)?.rotulo ?? a.item, detalhe: Formato.moeda(motor.valorItem(a.item)))],
+        texto: verValores ? '${Formato.plural(parados.length, 'item', 'itens')} sem giro, ${Formato.moeda(valor)} parados.' : '${Formato.plural(parados.length, 'item', 'itens')} sem giro.',
+        linhas: [
+          for (final a in parados.take(8))
+            (
+              titulo: cadastros.item(a.item)?.rotulo ?? a.item,
+              detalhe: verValores ? Formato.moeda(motor.valorItem(a.item)) : '${Formato.quantidade(motor.saldoItem(a.item))} ${cadastros.item(a.item)?.unidade ?? ''}'.trim(),
+            ),
+        ],
         caminho: '/estoque/itens',
         rotuloCaminho: 'Ver os materiais',
       );
@@ -814,8 +833,7 @@ Resposta responder(String pergunta, {required Cadastros cadastros, required Moto
       return (
         texto: saldo <= 0
             ? '${i.rotulo} está sem saldo.'
-            : 'Tem ${Formato.quantidade(saldo)} ${i.unidade} de ${i.rotulo}${saldo < i.minimo ? ', abaixo do mínimo de ${Formato.quantidade(i.minimo)}' : ''}. '
-                  'Dá ${Formato.moeda(motor.valorItem(i.codigo))} pelo custo médio.',
+            : 'Tem ${Formato.quantidade(saldo)} ${i.unidade} de ${i.rotulo}${saldo < i.minimo ? ', abaixo do mínimo de ${Formato.quantidade(i.minimo)}' : ''}.${verValores ? ' Dá ${Formato.moeda(motor.valorItem(i.codigo))} pelo custo médio.' : ''}',
         linhas: [for (final e in porLocal.entries) (titulo: cadastros.local(e.key)?.nome ?? e.key, detalhe: '${Formato.quantidade(e.value)} ${i.unidade}')],
         caminho: '/estoque/itens',
         rotuloCaminho: 'Abrir os materiais',
@@ -827,7 +845,7 @@ Resposta responder(String pergunta, {required Cadastros cadastros, required Moto
       return (
         texto:
             '${lida.entendeu ? '' : 'Ainda não entendi essa. Do que sei agora: '}'
-            'o estoque vale ${Formato.moeda(motor.valorTotal)}, '
+            '${verValores ? 'o estoque vale ${Formato.moeda(motor.valorTotal)}, ' : ''}'
             '${repor == 0 ? 'nada para repor' : '${Formato.plural(repor, 'item', 'itens')} para repor'} e '
             '${vencendo == 0 ? 'nada vencendo' : '${Formato.plural(vencendo, 'lote')} em validade'}.',
         linhas: const [],

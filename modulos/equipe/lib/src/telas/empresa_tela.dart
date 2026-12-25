@@ -50,12 +50,16 @@ class _EmpresaTelaState extends ConsumerState<EmpresaTela> {
     super.dispose();
   }
 
-  void _mudou() => setState(() => _alterado = true);
+  void _mudou() => setState(() {
+    _alterado = true;
+    _erroCnpj = null;
+  });
 
   Future<void> _escolherLogo() async {
     final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1200, imageQuality: 92);
     if (x == null) return;
     final bytes = await x.readAsBytes();
+    if (!mounted) return;
     setState(() {
       _logo = bytes;
       _semLogo = false;
@@ -93,6 +97,11 @@ class _EmpresaTelaState extends ConsumerState<EmpresaTela> {
     if (_nome.text.trim().isEmpty) return;
     if (!cnpjValido(_cnpj.text)) {
       setState(() => _erroCnpj = 'CNPJ inválido. Confira os números.');
+      return;
+    }
+    final uf = _uf.text.trim().toUpperCase();
+    if (uf.isNotEmpty && !RegExp(r'^[A-Z]{2}$').hasMatch(uf)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('UF inválida: use 2 letras (ex.: SP).')));
       return;
     }
     String? v(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
@@ -202,11 +211,11 @@ class _EmpresaTelaState extends ConsumerState<EmpresaTela> {
                 const SizedBox(height: Espaco.m),
                 dupla(
                   campo(_cnpj, 'CNPJ', dica: '00.000.000/0000-00', teclado: TextInputType.number, erro: _erroCnpj),
-                  campo(_ramo, 'Ramo', dica: 'Ex.: Serviços funerários'),
+                  campo(_ramo, 'Ramo', dica: 'Ex.: Comércio, serviços, indústria'),
                 ),
                 const SizedBox(height: Espaco.m),
                 dupla(
-                  campo(_telefone, 'Telefone', dica: '(18) 0000-0000', teclado: TextInputType.phone),
+                  campo(_telefone, 'Telefone', dica: '(11) 0000-0000', teclado: TextInputType.phone),
                   campo(_email, 'E-mail', teclado: TextInputType.emailAddress),
                 ),
                 const SizedBox(height: Espaco.m),
@@ -216,7 +225,15 @@ class _EmpresaTelaState extends ConsumerState<EmpresaTela> {
                   children: [
                     Expanded(flex: 3, child: campo(_cidade, 'Cidade')),
                     const SizedBox(width: Espaco.m),
-                    Expanded(child: campo(_uf, 'UF')),
+                    Expanded(
+                      child: TextField(
+                        controller: _uf,
+                        maxLength: 2,
+                        textCapitalization: TextCapitalization.characters,
+                        onChanged: (_) => _mudou(),
+                        decoration: const InputDecoration(labelText: 'UF', counterText: ''),
+                      ),
+                    ),
                   ],
                 ),
               ],

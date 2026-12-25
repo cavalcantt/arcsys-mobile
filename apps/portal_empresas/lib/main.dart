@@ -49,7 +49,7 @@ class PortalEmpresasApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final org = ref.watch(organizacaoProvider);
     return MaterialApp.router(
-      title: 'ArcSys Mobile · ${org.nome}',
+      title: 'ArcSys Mobile',
       debugShowCheckedModeBanner: false,
       theme: temaPlataforma(primaria: org.corPrincipal),
       routerConfig: ref.watch(rotasProvider),

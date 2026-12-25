@@ -30,7 +30,7 @@ Future<T?> mostrarModal<T>(
           child: ScaleTransition(scale: Tween(begin: .97, end: 1.0).animate(c), child: filho),
         ),
       );
-      if (a.value <= 0.05) return bloco;
+      if (MediaQuery.sizeOf(context).width < Quebra.celular || a.value <= 0.05) return bloco;
       return BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 6 * a.value, sigmaY: 6 * a.value),
         child: bloco,
@@ -69,7 +69,12 @@ class _ModalPadrao extends StatelessWidget {
         child: SizedBox(
           width: largura.toDouble(),
           height: altura,
-          child: Column(
+          child: SafeArea(
+            top: celular,
+            bottom: celular,
+            left: false,
+            right: false,
+            child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
@@ -119,6 +124,7 @@ class _ModalPadrao extends StatelessWidget {
                 ),
               ],
             ],
+            ),
           ),
         ),
       ),
@@ -245,6 +251,7 @@ class _Etapas extends StatelessWidget {
   Widget build(BuildContext context) {
     final cor = Theme.of(context).colorScheme.primary;
     final t = Theme.of(context).textTheme;
+    final compacto = MediaQuery.sizeOf(context).width < Quebra.celular;
     return Row(
       children: [
         for (final (i, titulo) in titulos.indexed) ...[
@@ -253,31 +260,37 @@ class _Etapas extends StatelessWidget {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 250),
                 height: 2,
-                margin: const EdgeInsets.symmetric(horizontal: Espaco.p),
+                margin: EdgeInsets.symmetric(horizontal: compacto ? Espaco.xs : Espaco.p),
                 color: i <= atual ? cor : Cores.borda,
               ),
             ),
-          Column(
-            children: [
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 250),
-                width: 30,
-                height: 30,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: i <= atual ? cor : Cores.fundo),
-                child: i < atual
-                    ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
-                    : Text(
-                        '${i + 1}',
-                        style: TextStyle(fontWeight: FontWeight.w700, color: i == atual ? Colors.white : Cores.textoSuave),
-                      ),
-              ),
-              const SizedBox(height: Espaco.xs),
-              Text(
-                titulo,
-                style: t.bodySmall?.copyWith(color: i == atual ? Cores.texto : Cores.textoSuave, fontWeight: i == atual ? FontWeight.w700 : null),
-              ),
-            ],
+          Flexible(
+            flex: compacto ? 2 : 0,
+            child: Column(
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 250),
+                  width: 30,
+                  height: 30,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(shape: BoxShape.circle, color: i <= atual ? cor : Cores.fundo),
+                  child: i < atual
+                      ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
+                      : Text(
+                          '${i + 1}',
+                          style: TextStyle(fontWeight: FontWeight.w700, color: i == atual ? Colors.white : Cores.textoSuave),
+                        ),
+                ),
+                const SizedBox(height: Espaco.xs),
+                if (!compacto || i == atual)
+                  Text(
+                    titulo,
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
+                    style: t.bodySmall?.copyWith(color: i == atual ? Cores.texto : Cores.textoSuave, fontWeight: i == atual ? FontWeight.w700 : null),
+                  ),
+              ],
+            ),
           ),
         ],
       ],

@@ -104,26 +104,31 @@ class _BalcaoTelaState extends ConsumerState<BalcaoTela> {
     if (mounted) setState(() => _ouvindoNfc = false);
   }
 
-  void _lerQr() => mostrarModal<void>(
-    context,
-    titulo: 'Mostre o QR do crachá',
-    conteudo: (ctx) => SizedBox(
-      height: 360,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(Raio.g),
-        child: MobileScanner(
-          onDetect: (cap) {
-            final v = cap.barcodes.map((b) => b.rawValue).whereType<String>().firstOrNull;
-            if (v == null) return;
-            Navigator.of(ctx).pop();
-            _identificar(v);
-          },
-          errorBuilder: (context, e) => const Center(child: Text('A câmera não abriu. Toque no seu nome na lista.')),
+  void _lerQr() {
+    var lido = false;
+    mostrarModal<void>(
+      context,
+      titulo: 'Mostre o QR do crachá',
+      conteudo: (ctx) => SizedBox(
+        height: 360,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(Raio.g),
+          child: MobileScanner(
+            onDetect: (cap) {
+              if (lido) return;
+              final v = cap.barcodes.map((b) => b.rawValue).whereType<String>().firstOrNull;
+              if (v == null) return;
+              lido = true;
+              Navigator.of(ctx).pop();
+              _identificar(v);
+            },
+            errorBuilder: (context, e) => const Center(child: Text('A câmera não abriu. Toque no seu nome na lista.')),
+          ),
         ),
       ),
-    ),
-    acoes: (ctx) => [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Voltar'))],
-  );
+      acoes: (ctx) => [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Voltar'))],
+    );
+  }
 
   Future<void> _pedir() async {
     final p = _pessoa!;

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../dominio/codigos.dart';
 import '../dominio/empresas.dart';
 
 /// Demonstração: os nomes das 6 cidades e a lista dos 23 CNPJs ainda vêm da
@@ -43,11 +44,13 @@ class EmpresasGrupoNotifier extends Notifier<GrupoEmpresas> {
   /// Troca tudo pelo que veio do banco.
   void substituir(GrupoEmpresas g) => state = g;
 
-  /// Nova ou alterada. Nome e CNPJ obrigatórios; CNPJ sem repetir.
+  /// Nova ou alterada. Nome e CNPJ válido obrigatórios; CNPJ sem repetir.
   void salvar(EmpresaGrupo e) {
     if (e.nome.trim().length < 3) throw ArgumentError('Informe o nome da empresa.');
     final cnpj = e.cnpj.replaceAll(RegExp(r'\D'), '');
     if (cnpj.length != 14) throw ArgumentError('O CNPJ tem 14 números.');
+    if (!RegrasCadastro.cnpjValido(cnpj)) throw ArgumentError('CNPJ inválido.');
+    if (state.pontosApoio.isNotEmpty && !state.pontosApoio.contains(e.pontoApoio)) throw ArgumentError('Escolha uma filial válida.');
     if (state.empresas.any((o) => o.codigo != e.codigo && o.cnpj.replaceAll(RegExp(r'\D'), '') == cnpj)) throw ArgumentError('Já existe uma empresa com esse CNPJ.');
     final existe = state.empresas.any((o) => o.codigo == e.codigo);
     state = state.copyWith(empresas: existe ? [for (final o in state.empresas) o.codigo == e.codigo ? e : o] : [...state.empresas, e]);
@@ -72,5 +75,12 @@ class EmpresasGrupoNotifier extends Notifier<GrupoEmpresas> {
     return 'P${(maior + 1).toString().padLeft(3, '0')}';
   }
 
-  String proximoCodigo() => 'E${(state.empresas.length + 1).toString().padLeft(2, '0')}';
+  String proximoCodigo() {
+    var maior = 0;
+    for (final e in state.empresas) {
+      final n = int.tryParse(e.codigo.replaceAll(RegExp(r'\D'), '')) ?? 0;
+      if (n > maior) maior = n;
+    }
+    return 'E${(maior + 1).toString().padLeft(2, '0')}';
+  }
 }

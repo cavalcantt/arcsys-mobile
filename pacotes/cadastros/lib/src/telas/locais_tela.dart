@@ -63,9 +63,9 @@ Future<void> abrirLocal(BuildContext context, WidgetRef ref, {LocalEstoque? edit
   final nome = TextEditingController(text: editar?.nome);
   var tipo = editar?.tipo ?? TipoLocal.almoxarifado;
   var prateleiras = editar?.temPrateleiras ?? true;
-  var inicio = editar == null || editar.corredores.isEmpty ? 0 : _letras.indexOf(editar.corredores.first).clamp(0, 25);
-  var corredores = editar == null || editar.corredores.isEmpty ? 3.0 : editar.corredores.length.toDouble();
-  var niveis = editar == null || editar.niveis == 0 ? 4.0 : editar.niveis.toDouble();
+  var inicio = editar == null || editar.corredores.isEmpty ? 0 : _letras.indexOf(editar.corredores.first).clamp(0, 20);
+  var corredores = editar == null || editar.corredores.isEmpty ? 3.0 : editar.corredores.length.toDouble().clamp(1.0, (26 - inicio).clamp(1, 10).toDouble());
+  var niveis = editar == null || editar.niveis == 0 ? 4.0 : editar.niveis.toDouble().clamp(1.0, 12.0);
   var ativo = editar?.ativo ?? true;
   var cats = {...?editar?.categorias};
   final cad = ref.read(cadastrosProvider);
@@ -128,9 +128,16 @@ Future<void> abrirLocal(BuildContext context, WidgetRef ref, {LocalEstoque? edit
           if (prateleiras) ...[
             Row(
               children: [
-                SizedBox(width: 170, child: Text('Corredores: ${corredores.round()} (${letras().join(', ')})', style: t.bodyMedium)),
+                SizedBox(width: 170, child: Text('Corredores: ${letras().length} (${letras().join(', ')})', style: t.bodyMedium)),
                 Expanded(
-                  child: Slider(value: corredores, min: 1, max: 10, divisions: 9, label: '${corredores.round()}', onChanged: (v) => set(() => corredores = v)),
+                  child: Slider(
+                    value: corredores.clamp(1.0, 10.0),
+                    min: 1,
+                    max: 10,
+                    divisions: 9,
+                    label: '${letras().length}',
+                    onChanged: (v) => set(() => corredores = v.clamp(1.0, (26 - inicio).clamp(1, 10).toDouble())),
+                  ),
                 ),
               ],
             ),
@@ -138,7 +145,18 @@ Future<void> abrirLocal(BuildContext context, WidgetRef ref, {LocalEstoque? edit
               children: [
                 SizedBox(width: 170, child: Text('Começa pela letra ${_letras[inicio]}', style: t.bodyMedium)),
                 Expanded(
-                  child: Slider(value: inicio.toDouble(), min: 0, max: 20, divisions: 20, label: _letras[inicio], onChanged: (v) => set(() => inicio = v.round())),
+                  child: Slider(
+                    value: inicio.toDouble().clamp(0.0, 20.0),
+                    min: 0,
+                    max: 20,
+                    divisions: 20,
+                    label: _letras[inicio],
+                    onChanged: (v) => set(() {
+                      inicio = v.round();
+                      final maxC = (26 - inicio).clamp(1, 10).toDouble();
+                      if (corredores > maxC) corredores = maxC;
+                    }),
+                  ),
                 ),
               ],
             ),
@@ -169,7 +187,16 @@ Future<void> abrirLocal(BuildContext context, WidgetRef ref, {LocalEstoque? edit
       () => ref
           .read(cadastrosProvider.notifier)
           .salvarLocal(
-            LocalEstoque(codigo: codigo.text, nome: nome.text, tipo: tipo, corredores: prateleiras ? letras() : const [], niveis: prateleiras ? niveis.round() : 0, ativo: ativo, categorias: cats),
+            LocalEstoque(
+              codigo: codigo.text,
+              nome: nome.text,
+              tipo: tipo,
+              corredores: prateleiras ? letras() : const [],
+              niveis: prateleiras ? niveis.round() : 0,
+              ativo: ativo,
+              categorias: cats,
+              filial: editar?.filial,
+            ),
             nova: editar == null,
           ),
     ),

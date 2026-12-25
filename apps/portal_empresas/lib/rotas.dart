@@ -42,7 +42,7 @@ final rotasProvider = Provider<GoRouter>((ref) {
           Future.microtask(() => ref.read(destinoAposEntrarProvider.notifier).guardar(null));
           return destino;
         }
-        return _primeiraTela(ref, usuario, ref.read(organizacaoProvider)) ?? '/sem-acesso';
+        return _primeiraTela(ref.read(permissoesSistemaProvider), usuario, ref.read(organizacaoProvider)) ?? '/sem-acesso';
       }
       return null;
     },
@@ -52,6 +52,14 @@ final rotasProvider = Provider<GoRouter>((ref) {
       return modulo != null && !org.contratou(modulo) ? const _ModuloNaoLiberado() : const _SemAcesso();
     },
     routes: [
+      GoRoute(
+        path: '/',
+        redirect: (_, _) {
+          final u = ref.read(usuarioProvider);
+          if (u == null) return Uri.base.queryParameters.containsKey('demo') ? '/entrar?demo=1' : '/entrar';
+          return _primeiraTela(ref.read(permissoesSistemaProvider), u, ref.read(organizacaoProvider)) ?? '/sem-acesso';
+        },
+      ),
       GoRoute(path: '/entrar', builder: (_, _) => const EntrarTela()),
       GoRoute(path: '/sem-acesso', builder: (_, _) => const _SemAcesso()),
       GoRoute(
@@ -69,7 +77,7 @@ final rotasProvider = Provider<GoRouter>((ref) {
                 if (u == null) return '/entrar';
                 final org = ref.read(organizacaoProvider);
                 if (!org.contratou(modulo) || !u.podeAbrir(modulo) || !u.podeVer(tela)) {
-                  final alt = _primeiraTela(ref, u, org);
+                  final alt = _primeiraTela(ref.read(permissoesSistemaProvider), u, org);
                   return alt != null && alt != tela.caminho ? alt : '/sem-acesso';
                 }
                 return null;
@@ -100,8 +108,7 @@ final rotasProvider = Provider<GoRouter>((ref) {
   );
 });
 
-String? _primeiraTela(Ref ref, Usuario u, Municipio m) {
-  final perms = ref.read(permissoesSistemaProvider);
+String? _primeiraTela(Map<PermissaoSistema, Set<Cargo>> perms, Usuario u, Municipio m) {
   final ehGestor = podeFazer(u, PermissaoSistema.verBI, perms);
   for (final id in inicioNoCelular.keys) {
     if (!m.contratou(id) || !u.podeAbrir(id)) continue;
@@ -117,31 +124,67 @@ String? _primeiraTela(Ref ref, Usuario u, Municipio m) {
   return null;
 }
 
-class _ModuloNaoLiberado extends StatelessWidget {
+class _ModuloNaoLiberado extends ConsumerWidget {
   const _ModuloNaoLiberado();
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(leading: BackButton(onPressed: () => context.go('/estoque'))),
-    body: const Center(
-      child: Padding(
-        padding: EdgeInsets.all(24),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.lock_outline_rounded, size: 48), SizedBox(height: 12), Text(mensagemModuloNaoLiberado, textAlign: TextAlign.center)]),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final u = ref.watch(usuarioProvider);
+    final voltar = u == null ? '/entrar' : (_primeiraTela(ref.watch(permissoesSistemaProvider), u, ref.watch(organizacaoProvider)) ?? '/sem-acesso');
+    return Scaffold(
+      appBar: AppBar(
+        leading: BackButton(
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go(voltar);
+            }
+          },
+        ),
       ),
-    ),
-  );
+      body: const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.lock_outline_rounded, size: 48), SizedBox(height: 12), Text(mensagemModuloNaoLiberado, textAlign: TextAlign.center)]),
+        ),
+      ),
+    );
+  }
 }
 
-class _SemAcesso extends StatelessWidget {
+class _SemAcesso extends ConsumerWidget {
   const _SemAcesso();
 
   @override
-  Widget build(BuildContext context) => const Scaffold(
-    body: Center(
-      child: Padding(
-        padding: EdgeInsets.all(24),
-        child: Text('Você não tem acesso a esta tela no aplicativo. Fale com o administrador.', textAlign: TextAlign.center),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final u = ref.watch(usuarioProvider);
+    final destino = u == null ? null : _primeiraTela(ref.watch(permissoesSistemaProvider), u, ref.watch(organizacaoProvider));
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.no_accounts_outlined, size: 48),
+              const SizedBox(height: 12),
+              const Text('Você não tem acesso a esta tela no aplicativo. Fale com o administrador.', textAlign: TextAlign.center),
+              const SizedBox(height: 20),
+              if (destino != null) ...[
+                FilledButton(onPressed: () => context.go(destino), child: const Text('Voltar ao início')),
+                const SizedBox(height: 8),
+              ],
+              TextButton(
+                onPressed: () async {
+                  await sairDaSessao(ref);
+                },
+                child: const Text('Sair / trocar de conta'),
+              ),
+            ],
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }

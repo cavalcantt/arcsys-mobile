@@ -102,11 +102,12 @@ class RequisicoesEstoqueNotifier extends Notifier<List<RequisicaoEstoque>> {
     return r.copyWith(situacao: SituacaoRequisicao.aguardandoAprovacao, etapa: (rotulo: 'Espera o gestor', quem: 'Sistema', quando: r.criadaEm, texto: 'Item crítico: $nomes'));
   }
 
-  /// Quem aprova item crítico: diretoria, gerente e administrador.
-  bool get podeAprovar => const {Cargo.diretoria, Cargo.gerente, Cargo.administrador}.contains(ref.read(usuarioProvider)?.cargo);
+  /// Quem aprova item crítico: respeita as permissões configuradas no sistema.
+  bool get podeAprovar => podeFazer(ref.read(usuarioProvider), PermissaoSistema.aprovar, ref.read(permissoesSistemaProvider));
 
   /// O gestor aprova a requisição com item crítico: ela volta para a fila do almoxarifado.
   RequisicaoEstoque aprovar(String codigo) {
+    if (!podeAprovar) throw StateError('O seu cargo não pode aprovar itens críticos.');
     final r = _achar(codigo);
     if (r.situacao != SituacaoRequisicao.aguardandoAprovacao) throw StateError('${r.codigo} não espera aprovação.');
     final feita = r.copyWith(situacao: SituacaoRequisicao.aberta, etapa: (rotulo: 'Aprovada', quem: _quem, quando: DateTime.now(), texto: 'Liberada pelo gestor'));
@@ -131,6 +132,7 @@ class RequisicoesEstoqueNotifier extends Notifier<List<RequisicaoEstoque>> {
   static List<ItemRequisicao> _limpar(List<ItemRequisicao> itens) {
     final soma = <String, double>{};
     for (final i in itens) {
+      if (!i.quantidade.isFinite) throw ArgumentError('Quantidade inválida.');
       if (i.quantidade > 0) soma[i.item] = (soma[i.item] ?? 0) + i.quantidade;
     }
     if (soma.isEmpty) throw ArgumentError('Escolha pelo menos um material.');
@@ -152,7 +154,7 @@ class RequisicoesEstoqueNotifier extends Notifier<List<RequisicaoEstoque>> {
       final tem = motor.disponivel(i.item, local, hoje: DateTime.now());
       if (i.quantidade > tem + 1e-9) throw StateError('Só tem ${tem.toStringAsFixed(0)} de ${cad.item(i.item)?.descricao ?? i.item}.');
     }
-    if (motivo == null && repetidos(pessoa, lista.map((i) => i.item)).isNotEmpty) {
+    if ((motivo ?? '').trim().isEmpty && repetidos(pessoa, lista.map((i) => i.item)).isNotEmpty) {
       throw StateError(_config.diasRepeticao == 1 ? 'Você já pegou este material hoje. Diga o motivo.' : 'Você já pegou este material nos últimos ${_config.diasRepeticao} dias. Diga o motivo.');
     }
     final agora = DateTime.now();
@@ -184,9 +186,11 @@ class RequisicoesEstoqueNotifier extends Notifier<List<RequisicaoEstoque>> {
   RequisicaoEstoque retiradaPeloAlmoxarife({required String local, required List<ItemRequisicao> itens, required String empresa, String? pessoa, String? nome, String? motivo}) {
     final grupo = ref.read(empresasGrupoProvider);
     final p = pessoa == null ? null : grupo.pessoa(pessoa);
+    if (pessoa != null && (p == null || !p.ativo)) throw StateError('Pessoa inativa ou não cadastrada.');
     final quem = p?.nome ?? (nome ?? '').trim();
     if (quem.length < 3) throw ArgumentError('Escolha a pessoa ou digite o nome dela.');
-    if (grupo.empresa(empresa) == null) throw ArgumentError('Escolha a empresa (CNPJ).');
+    final emp = grupo.empresa(empresa);
+    if (emp == null || !emp.ativo) throw ArgumentError('Escolha uma empresa (CNPJ) ativa.');
     final lista = _limpar(itens);
     final motor = ref.read(motorProvider);
     for (final i in lista) {
@@ -216,10 +220,16 @@ class RequisicoesEstoqueNotifier extends Notifier<List<RequisicaoEstoque>> {
         ),
       ],
     );
+    final anterior = state;
     state = [r, ...state];
-    final feita = _atenderLocal(r.codigo);
-    _banco.retiradaPeloAlmoxarife(feita, local: local, empresa: empresa, pessoa: pessoa, nome: nome);
-    return feita;
+    try {
+      final feita = _atenderLocal(r.codigo);
+      _banco.retiradaPeloAlmoxarife(feita, local: local, empresa: empresa, pessoa: pessoa, nome: nome);
+      return feita;
+    } catch (_) {
+      state = anterior;
+      rethrow;
+    }
   }
 
   /// Um almoxarifado pede a outro (filial ao central, ou à filial mais perto).

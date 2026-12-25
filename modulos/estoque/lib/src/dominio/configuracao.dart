@@ -149,5 +149,8 @@ List<String> itensDaContagemDoDia(List<({String codigo, double valor})> itens, D
   for (var k = 0; r.length < quantos && resto.isNotEmpty && k < resto.length; k++) {
     r.add(resto[(n * (quantos - 1) + k) % resto.length].codigo);
   }
+  for (var k = 1; r.length < quantos && k < curvaA.length; k++) {
+    r.add(curvaA[(n + k) % curvaA.length].codigo);
+  }
   return {...r}.toList();
 }

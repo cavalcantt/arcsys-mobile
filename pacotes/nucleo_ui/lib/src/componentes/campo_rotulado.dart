@@ -19,6 +19,7 @@ class CampoRotulado extends StatelessWidget {
         rotulo,
         maxLines: 1,
         softWrap: false,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Cores.texto, height: 1.25),
       ),
       const SizedBox(height: 6),

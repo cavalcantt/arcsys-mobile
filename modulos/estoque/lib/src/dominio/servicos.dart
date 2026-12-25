@@ -27,11 +27,20 @@ class KitServico {
 
   double margem(MotorEstoque m) => precoVenda <= 0 ? 0 : (precoVenda - custo(m)) / precoVenda;
 
+  List<LinhaKit> _consolidar() {
+    final mapa = <String, double>{};
+    for (final l in linhas) {
+      mapa[l.item] = (mapa[l.item] ?? 0) + l.quantidade;
+    }
+    return [for (final e in mapa.entries) (item: e.key, quantidade: e.value)];
+  }
+
   /// Quantos kits dá para montar com o saldo do local, e qual item limita.
   ({int quantidade, String? gargalo}) possiveis(MotorEstoque m, {required String local, required DateTime hoje}) {
     int? menor;
     String? gargalo;
-    for (final l in linhas) {
+    for (final l in _consolidar()) {
+      if (!l.quantidade.isFinite || l.quantidade <= 0) continue;
       final n = (m.disponivel(l.item, local, hoje: hoje) / l.quantidade + 1e-9).floor();
       if (menor == null || n < menor) {
         menor = n;
@@ -41,9 +50,9 @@ class KitServico {
     return (quantidade: menor ?? 0, gargalo: gargalo);
   }
 
-  /// Itens que faltam para um kit (código e quanto falta).
+  /// Itens que faltam para um kit (código e quanto falta), somando linhas repetidas.
   List<LinhaKit> faltas(MotorEstoque m, {required String local, required DateTime hoje}) => [
-    for (final l in linhas)
+    for (final l in _consolidar())
       if (m.disponivel(l.item, local, hoje: hoje) < l.quantidade - 1e-9) (item: l.item, quantidade: l.quantidade - m.disponivel(l.item, local, hoje: hoje)),
   ];
 }
@@ -85,13 +94,17 @@ class Atendimento {
 
 /// Baixa do kit inteiro. Confere tudo antes: se faltar um item, nada é baixado.
 List<Movimento> baixarKit({required OperacoesEstoque op, required KitServico kit, required Atendimento atendimento, required String local}) {
+  if (atendimento.kitBaixado) throw StateError('O kit deste atendimento já foi baixado.');
+  final consolidadas = kit._consolidar();
   final faltando = kit.faltas(op.motor, local: local, hoje: op.agora);
   if (faltando.isNotEmpty) {
     final l = faltando.first;
-    throw SaldoInsuficiente(l.item, l.quantidade, 0);
+    final disp = op.motor.disponivel(l.item, local, hoje: op.agora);
+    final pedida = consolidadas.firstWhere((c) => c.item == l.item).quantidade;
+    throw SaldoInsuficiente(l.item, pedida, disp);
   }
   return [
-    for (final l in kit.linhas)
+    for (final l in consolidadas)
       ...op.saida(item: l.item, local: local, quantidade: l.quantidade, tipo: TipoMovimento.consumoServico, documento: atendimento.codigo, motivo: 'Kit ${kit.nome}', setor: 'OPE'),
   ];
 }

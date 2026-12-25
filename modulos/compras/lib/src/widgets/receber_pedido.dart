@@ -14,10 +14,13 @@ import '../dominio/compras.dart';
 void abrirRecebimento(BuildContext context, WidgetRef ref, PedidoCompra pedido) {
   final cad = ref.read(cadastrosProvider);
   final hoje = ref.read(hojeProvider);
-  final nf = TextEditingController(text: 'NF ${19000 + pedido.codigo.hashCode.abs() % 900}');
+  final veValores = podeFazer(ref.read(usuarioProvider), PermissaoSistema.verValores, ref.read(permissoesSistemaProvider));
+  final nf = TextEditingController();
   final lotes = <String, TextEditingController>{};
+  final quantidades = <String, TextEditingController>{};
   final validades = <String, DateTime?>{};
   for (final l in pedido.linhas) {
+    quantidades[l.item] = TextEditingController(text: Formato.quantidade(l.quantidade));
     if (cad.item(l.item)?.controle != ControleItem.loteValidade) continue;
     lotes[l.item] = TextEditingController();
     validades[l.item] = null;
@@ -27,15 +30,25 @@ void abrirRecebimento(BuildContext context, WidgetRef ref, PedidoCompra pedido) 
   mostrarModal<void>(
     context,
     titulo: 'Receber ${pedido.codigo}',
-    subtitulo: '${cad.fornecedor(pedido.fornecedor)?.nomeFantasia ?? pedido.fornecedor} · ${Formato.moeda(pedido.total)}',
-    conteudo: (ctx) => _Conferencia(pedido: pedido, cad: cad, hoje: hoje, nf: nf, lotes: lotes, validades: validades, erro: erro),
+    subtitulo: '${cad.fornecedor(pedido.fornecedor)?.nomeFantasia ?? pedido.fornecedor}${veValores ? ' · ${Formato.moeda(pedido.total)}' : ''}',
+    conteudo: (ctx) => _Conferencia(pedido: pedido, cad: cad, hoje: hoje, nf: nf, lotes: lotes, quantidades: quantidades, validades: validades, erro: erro, veValores: veValores),
     acoes: (ctx) => [
       TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
       FilledButton(
         onPressed: () {
+          final qtds = <String, double>{};
+          for (final l in pedido.linhas) {
+            final q = numero(quantidades[l.item]!.text);
+            if (q == null || !q.isFinite || q < 0) {
+              erro.value = 'Quantidade recebida inválida para ${cad.item(l.item)?.rotulo ?? l.item}.';
+              return;
+            }
+            qtds[l.item] = q;
+          }
           final faltando = <String>[];
           final conferidos = <String, LoteRecebido>{};
           for (final e in lotes.entries) {
+            if ((qtds[e.key] ?? 0) <= 0) continue;
             final validade = validades[e.key];
             if (e.value.text.trim().isEmpty || validade == null) {
               faltando.add(cad.item(e.key)?.rotulo ?? e.key);
@@ -48,9 +61,9 @@ void abrirRecebimento(BuildContext context, WidgetRef ref, PedidoCompra pedido) 
             return;
           }
           try {
-            ref.read(pedidosProvider.notifier).receber(pedido.codigo, notaFiscal: nf.text.trim(), lotes: conferidos);
-          } on StateError catch (e) {
-            erro.value = e.message;
+            ref.read(pedidosProvider.notifier).receber(pedido.codigo, notaFiscal: nf.text.trim(), lotes: conferidos, quantidades: qtds);
+          } catch (e) {
+            erro.value = e is StateError ? e.message : e is ArgumentError ? '${e.message}' : '$e';
             return;
           }
           Navigator.pop(ctx);
@@ -60,7 +73,7 @@ void abrirRecebimento(BuildContext context, WidgetRef ref, PedidoCompra pedido) 
       ),
     ],
   ).whenComplete(() {
-    for (final c in [nf, ...lotes.values]) {
+    for (final c in [nf, ...lotes.values, ...quantidades.values]) {
       c.dispose();
     }
     erro.dispose();
@@ -74,16 +87,20 @@ class _Conferencia extends StatefulWidget {
     required this.hoje,
     required this.nf,
     required this.lotes,
+    required this.quantidades,
     required this.validades,
     required this.erro,
+    required this.veValores,
   });
   final PedidoCompra pedido;
   final Cadastros cad;
   final DateTime hoje;
   final TextEditingController nf;
   final Map<String, TextEditingController> lotes;
+  final Map<String, TextEditingController> quantidades;
   final Map<String, DateTime?> validades;
   final ValueNotifier<String?> erro;
+  final bool veValores;
 
   @override
   State<_Conferencia> createState() => _ConferenciaState();
@@ -123,9 +140,11 @@ class _ConferenciaState extends State<_Conferencia> {
               codigo: l.item,
               quantidade: l.quantidade,
               preco: l.preco,
+              qtdCtrl: widget.quantidades[l.item]!,
               lote: widget.lotes[l.item],
               validade: widget.validades[l.item],
               hoje: widget.hoje,
+              veValores: widget.veValores,
               aoEscolherValidade: (d) => setState(() => widget.validades[l.item] = d),
             ),
           ),
@@ -142,18 +161,22 @@ class _Linha extends StatefulWidget {
     required this.codigo,
     required this.quantidade,
     required this.preco,
+    required this.qtdCtrl,
     required this.lote,
     required this.validade,
     required this.hoje,
+    required this.veValores,
     required this.aoEscolherValidade,
   });
   final ItemCadastro? item;
   final String codigo;
   final double quantidade;
   final double preco;
+  final TextEditingController qtdCtrl;
   final TextEditingController? lote;
   final DateTime? validade;
   final DateTime hoje;
+  final bool veValores;
   final ValueChanged<DateTime> aoEscolherValidade;
 
   @override
@@ -177,38 +200,36 @@ class _LinhaState extends State<_Linha> {
             children: [
               Expanded(child: Text(item?.rotulo ?? widget.codigo, style: t.bodyMedium)),
               const SizedBox(width: Espaco.p),
-              Text('${Formato.quantidade(widget.quantidade)} ${item?.unidade ?? ''} × ${Formato.moeda(widget.preco)}', style: t.bodySmall),
+              Text('${Formato.quantidade(widget.quantidade)} ${item?.unidade ?? ''}${widget.veValores ? ' × ${Formato.moeda(widget.preco)}' : ''}', style: t.bodySmall),
             ],
           ),
-          if (lote != null) ...[
+          const SizedBox(height: Espaco.p),
+          TextField(
+            controller: widget.qtdCtrl,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(labelText: 'Quantidade recebida', suffixText: item?.unidade),
+          ),
+          if (lote != null && (numero(widget.qtdCtrl.text) ?? 0) > 0) ...[
             const SizedBox(height: Espaco.m),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: lote,
-                    // o selo "Conferido" ao lado acompanha a digitação
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(labelText: 'Lote da embalagem'),
-                  ),
-                ),
-                const SizedBox(width: Espaco.m),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      final d = await showDatePicker(
-                        context: context,
-                        firstDate: widget.hoje,
-                        lastDate: DateTime(widget.hoje.year + 5),
-                        initialDate: validade ?? widget.hoje.add(const Duration(days: 180)),
-                      );
-                      if (d != null) widget.aoEscolherValidade(d);
-                    },
-                    icon: const Icon(Icons.event_outlined, size: 18),
-                    label: Text(validade == null ? 'Validade' : 'Vence ${Formato.data(validade)}'),
-                  ),
-                ),
-              ],
+            TextField(
+              controller: lote,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: 'Lote da embalagem'),
+            ),
+            const SizedBox(height: Espaco.p),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final d = await showDatePicker(
+                  context: context,
+                  firstDate: widget.hoje,
+                  lastDate: DateTime(widget.hoje.year + 5),
+                  initialDate: validade ?? widget.hoje.add(const Duration(days: 180)),
+                );
+                if (d != null) widget.aoEscolherValidade(d);
+              },
+              icon: const Icon(Icons.event_outlined, size: 18),
+              label: Text(validade == null ? 'Escolher validade' : 'Vence ${Formato.data(validade)}'),
             ),
             const SizedBox(height: Espaco.p),
             Align(

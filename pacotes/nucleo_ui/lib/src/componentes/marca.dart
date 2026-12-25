@@ -33,7 +33,7 @@ class MarcaEmpresa extends StatelessWidget {
         ),
         alignment: Alignment.center,
         child: Text(
-          nome.isEmpty ? '?' : nome.substring(0, 1).toUpperCase(),
+          nome.trim().isEmpty ? '?' : nome.trim().substring(0, 1).toUpperCase(),
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: altura * .42),
         ),
       );

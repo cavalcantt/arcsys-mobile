@@ -20,18 +20,22 @@ class PainelInventario extends ConsumerStatefulWidget {
 
 class _PainelInventarioState extends ConsumerState<PainelInventario> {
   String _busca = '';
-  String _local = 'ALM';
+  String? _local;
   bool _soFaltando = false;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final cad = ref.watch(cadastrosProvider);
+    final config = ref.watch(configuracaoProvider);
     final motor = ref.watch(motorProvider);
     final contagens = ref.watch(inventariosProvider);
     final aberta = contagens.where((c) => !c.finalizada).firstOrNull;
     final fechadas = contagens.where((c) => c.finalizada).toList();
     final locais = cad.locaisAtivos;
+    final localAtual = (_local != null && locais.any((l) => l.codigo == _local))
+        ? _local!
+        : (locais.any((l) => l.codigo == config.localPadrao) ? config.localPadrao : (locais.firstOrNull?.codigo ?? config.localPadrao));
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(Espaco.g, Espaco.p, Espaco.g, Espaco.gg),
@@ -41,7 +45,12 @@ class _PainelInventarioState extends ConsumerState<PainelInventario> {
         const SizedBox(height: Espaco.g),
 
         if (aberta == null)
-          _Abrir(locais: locais, local: _local, aoMudarLocal: (v) => setState(() => _local = v), aoAbrir: () => ref.read(inventariosProvider.notifier).abrir(_local))
+          _Abrir(
+            locais: locais,
+            local: localAtual,
+            aoMudarLocal: (v) => setState(() => _local = v),
+            aoAbrir: locais.isEmpty ? null : () => ref.read(inventariosProvider.notifier).abrir(localAtual),
+          )
         else
           _Andamento(contagem: aberta, motor: motor, aoFechar: () => _fechar(context, aberta)),
 
@@ -68,6 +77,7 @@ class _PainelInventarioState extends ConsumerState<PainelInventario> {
                 unidade: cad.item(codigo)?.unidade ?? '',
                 sistema: motor.saldoItem(codigo, local: aberta.local),
                 contado: aberta.contados[codigo],
+                contagemCega: config.contagemCega,
                 aoContar: (v) => ref.read(inventariosProvider.notifier).contar(aberta.codigo, codigo, v),
               ),
             ),
@@ -194,7 +204,7 @@ class _Abrir extends StatelessWidget {
   final List<LocalEstoque> locais;
   final String local;
   final ValueChanged<String> aoMudarLocal;
-  final VoidCallback aoAbrir;
+  final VoidCallback? aoAbrir;
 
   @override
   Widget build(BuildContext context) {
@@ -209,7 +219,7 @@ class _Abrir extends StatelessWidget {
           Text('Escolha o local e comece a contar.', style: t.bodySmall, textAlign: TextAlign.center),
           const SizedBox(height: Espaco.g),
           DropdownButtonFormField<String>(
-            initialValue: local,
+            initialValue: locais.any((l) => l.codigo == local) ? local : null,
             isExpanded: true,
             decoration: const InputDecoration(labelText: 'Local'),
             items: [for (final l in locais) DropdownMenuItem(value: l.codigo, child: Text(l.nome))],
@@ -275,11 +285,12 @@ class _Andamento extends StatelessWidget {
 /// Uma linha da contagem: o nome em cima e o menos/mais embaixo, para caber
 /// na tela do celular sem apertar nada.
 class _LinhaContagem extends StatelessWidget {
-  const _LinhaContagem({required this.nome, required this.unidade, required this.sistema, required this.contado, required this.aoContar});
+  const _LinhaContagem({required this.nome, required this.unidade, required this.sistema, required this.contado, required this.aoContar, this.contagemCega = false});
   final String nome;
   final String unidade;
   final double sistema;
   final double? contado;
+  final bool contagemCega;
   final ValueChanged<double> aoContar;
 
   @override
@@ -287,6 +298,7 @@ class _LinhaContagem extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     final feito = contado != null;
     final bate = feito && (contado! - sistema).abs() < 1e-9;
+    final corFeito = contagemCega ? Theme.of(context).colorScheme.primary : (bate ? Cores.sucesso : Cores.alerta);
     return Superficie(
       padding: const EdgeInsets.all(Espaco.m),
       child: Column(
@@ -294,7 +306,7 @@ class _LinhaContagem extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(feito ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, size: 20, color: feito ? (bate ? Cores.sucesso : Cores.alerta) : Cores.textoFraco),
+              Icon(feito ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, size: 20, color: feito ? corFeito : Cores.textoFraco),
               const SizedBox(width: Espaco.p),
               Expanded(
                 child: Text(nome, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
@@ -304,7 +316,7 @@ class _LinhaContagem extends StatelessWidget {
           const SizedBox(height: Espaco.p),
           Row(
             children: [
-              Text('sistema ${Formato.quantidade(sistema)} $unidade', style: t.bodySmall),
+              Text(contagemCega ? (unidade.isEmpty ? 'Contagem cega' : 'Unidade: $unidade') : 'sistema ${Formato.quantidade(sistema)} $unidade', style: t.bodySmall),
               const Spacer(),
               IconButton.filledTonal(tooltip: 'Menos um', onPressed: () => aoContar((contado ?? 0) - 1), icon: const Icon(Icons.remove_rounded)),
               SizedBox(

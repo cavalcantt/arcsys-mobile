@@ -3,13 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nucleo/nucleo.dart';
-import 'package:portal_empresas/catalogo.dart';
+import 'package:portal_empresas/casca_celular.dart';
+import 'package:portal_empresas/identidade_modulo.dart';
 import 'package:portal_empresas/integracoes.dart';
 import 'package:portal_empresas/main.dart';
 import 'package:portal_empresas/organizacoes.dart';
 
 Future<void> abrir(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(1440, 1000);
+  tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
   tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
   addTearDown(tester.view.reset);
@@ -28,73 +29,52 @@ Future<void> abrir(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('entra como diretoria e cai no painel do estoque', (tester) async {
+  testWidgets('entra como diretoria e cai no início mobile do estoque', (tester) async {
     await abrir(tester);
-    expect(find.text('Cardassi'), findsWidgets);
+    expect(find.text('Entrar'), findsOneWidget);
+    expect(find.text('Gestão de estoque e compras'), findsOneWidget);
     await tester.tap(find.text('Guilherme Cardassi'));
     await tester.pumpAndSettle();
-    expect(find.text('Painel do estoque'), findsWidgets);
     expect(find.text('Valor em estoque'), findsOneWidget);
-    expect(find.text('Agora no estoque'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('todas as telas dos módulos abrem sem erro', (tester) async {
+  testWidgets('todas as telas mobile dos módulos abrem sem erro', (tester) async {
     await abrir(tester);
     await tester.tap(find.text('Guilherme Cardassi'));
     await tester.pumpAndSettle();
     final ctx = tester.element(find.byType(Scaffold).first);
-    // só os módulos do contrato (hoje a Cardassi tem só o estoque)
-    for (final m in catalogoModulos.values.where((m) => organizacaoAtual.contratou(m.id))) {
-      for (final tela in m.todasAsTelas.where((t) => t.mostrarNoMenu)) {
-        GoRouter.of(ctx).go(tela.caminho);
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull, reason: tela.caminho);
-        expect(find.text(tela.titulo), findsWidgets, reason: tela.caminho);
-      }
+    for (final c in telasNoCelular.where((c) => organizacaoAtual.contratou(moduloDoCaminho(c) ?? ModuloId.almoxarifado))) {
+      GoRouter.of(ctx).go(c);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: c);
     }
   });
 
-  testWidgets('painel do estoque: números e atenção no topo, gráficos trocam a página', (tester) async {
+  testWidgets('painel do estoque mobile: indicadores e atenção visíveis', (tester) async {
     await abrir(tester);
     await tester.tap(find.text('Guilherme Cardassi'));
     await tester.pumpAndSettle();
     expect(find.text('Valor em estoque'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Precisa de atenção'), 300, scrollable: find.byType(Scrollable).first);
     expect(find.text('Precisa de atenção'), findsOneWidget);
-    expect(find.text('Agora no estoque'), findsOneWidget);
-    await tester.dragUntilVisible(find.text('Ver em gráficos'), find.byType(ListView).last, const Offset(0, -300));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Ver em gráficos'));
-    await tester.pumpAndSettle();
-    expect(find.text('Entrou hoje'), findsOneWidget);
-    await tester.dragUntilVisible(find.text('Ver gráficos'), find.byType(ListView).last, const Offset(0, 300));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Ver gráficos'));
-    await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
-    expect(find.text('Precisa de atenção'), findsNothing);
-    await tester.dragUntilVisible(find.text('Quem mais consome'), find.byType(ListView).last, const Offset(0, -300));
-    await tester.pumpAndSettle();
-    expect(find.text('Onde está o dinheiro'), findsOneWidget);
-    expect(find.text('Saúde por categoria'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('placa de saída: abre a operação, tira, confere e lança o ajuste', (tester) async {
+  testWidgets('placa de saída: abre o pop-up rápido e confirma saída', (tester) async {
     await abrir(tester);
     await tester.tap(find.text('Guilherme Cardassi'));
     await tester.pumpAndSettle();
     GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/i/EST-0002');
     await tester.pumpAndSettle();
-    expect(find.text('Saída de material'), findsWidgets);
-    expect(find.textContaining('Almoxarifado central'), findsWidgets);
-    await tester.enterText(find.widgetWithText(TextField, 'Qual item? (número ou nome)'), '29');
+    expect(find.text('Confirmar saída'), findsOneWidget);
+    if (find.text('Escolha o item').evaluate().isNotEmpty) {
+      await tester.tap(find.byType(ActionChip).first);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.textContaining('Confirmar saída de 1'));
     await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('29 · Máscara PFF2'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.textContaining('Tirar 1'));
-    await tester.pumpAndSettle();
-    expect(find.text('Saída registrada'), findsOneWidget);
-    expect(find.text('Conferência rápida: quantos ficaram aqui?'), findsOneWidget);
+    expect(find.text('Saída registrada!'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

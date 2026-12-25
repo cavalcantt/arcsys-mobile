@@ -224,8 +224,9 @@ class BancoCompras {
           codigo: _cod('PC', p['cod_pedido'] as int),
           fornecedor: '${p['cod_fornecedor']}',
           linhas: [for (final i in pedItens.where((x) => x['cod_pedido'] == p['cod_pedido'])) (item: _itemLinha(i), quantidade: _d(i['quantidade']), preco: _d(i['valor_unitario']))],
+          frete: _d(p['valor_frete']),
           emissao: _dt(p['data_emissao'])!,
-          previsao: DateTime.parse('${p['data_previsao']}T12:00:00'),
+          previsao: p['data_previsao'] == null ? _dt(p['data_emissao'])! : DateTime.parse('${p['data_previsao']}T12:00:00'),
           etapa: etapa(p['situacao']),
           aguardandoDiretoria: p['situacao'] == 'aguardandoDiretoria',
           cancelado: p['situacao'] == 'cancelado',
@@ -251,6 +252,8 @@ class BancoCompras {
     _canal = _sb
         .channel('compras-$grupo')
         .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'compras', table: 'solicitacoes', filter: filtro, callback: aoMudar)
+        .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'compras', table: 'cotacoes', filter: filtro, callback: aoMudar)
+        .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'compras', table: 'propostas', filter: filtro, callback: aoMudar)
         .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'compras', table: 'pedidos', filter: filtro, callback: aoMudar)
         .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'nucleo', table: 'avisos', filter: filtro, callback: aoMudar)
         .subscribe();
@@ -316,6 +319,7 @@ class BancoCompras {
       'p_dados': {
         'cod_fornecedor': int.parse(p.fornecedor),
         'prazo_dias': prazoDias,
+        'valor_frete': p.frete,
         'itens': [for (final l in p.linhas) {..._itemBanco(l.item), 'quantidade': l.quantidade, 'valor_unitario': l.preco}],
       },
     }) as _Linha;
@@ -325,7 +329,7 @@ class BancoCompras {
   void aprovarPedido(String codigo) => _enfileirar(() => _rpc('aprovar_pedido', {'p_cod_pedido': _real(codigo)}));
   void enviarPedido(String codigo, {String meio = 'whatsapp'}) => _enfileirar(() => _rpc('enviar_pedido', {'p_cod_pedido': _real(codigo), 'p_meio': meio}));
 
-  void receberPedido(String codigo, {required String notaFiscal, String? local, Map<String, LoteRecebido> lotes = const {}}) => _enfileirar(() async {
+  void receberPedido(String codigo, {required String notaFiscal, String? local, Map<String, LoteRecebido> lotes = const {}, Map<String, double>? quantidades}) => _enfileirar(() async {
     final codPed = _real(codigo);
     final rows = await _sb.schema('compras').from('pedidos_itens').select('cod_pedido_item, cod_item, descricao').eq('cod_pedido', codPed);
     await _rpc('receber_pedido', {
@@ -336,8 +340,10 @@ class BancoCompras {
         'itens': [
           for (final l in rows.cast<_Linha>())
             () {
-              final lote = lotes[_itemLinha(l)];
-              return {'cod_pedido_item': l['cod_pedido_item'], 'quantidade_recebida': null, 'lote': lote?.lote.trim(), 'data_validade': _dia(lote?.validade)};
+              final itemCod = _itemLinha(l);
+              final lote = lotes[itemCod];
+              final qtd = quantidades?[itemCod];
+              return {'cod_pedido_item': l['cod_pedido_item'], 'quantidade_recebida': qtd, 'lote': lote?.lote.trim(), 'data_validade': _dia(lote?.validade)};
             }(),
         ],
       },

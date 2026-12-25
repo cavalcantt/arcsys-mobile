@@ -29,7 +29,7 @@ class Cadastros {
   Fornecedor? fornecedor(String codigo) => _achar(fornecedores, (f) => f.codigo == codigo);
   LocalEstoque? local(String codigo) => _achar(locais, (l) => l.codigo == codigo);
   Setor? setor(String codigo) => _achar(setores, (s) => s.codigo == codigo);
-  UnidadeMedida? unidade(String sigla) => _achar(unidades, (u) => u.sigla == sigla);
+  UnidadeMedida? unidade(String sigla) => _achar(unidades, (u) => u.sigla.toLowerCase() == sigla.trim().toLowerCase());
   CategoriaItem? categoria(String prefixo) => _achar(categorias, (c) => c.prefixo == prefixo);
 
   List<CategoriaItem> get categoriasAtivas => [
@@ -82,6 +82,28 @@ class CadastrosNotifier extends Notifier<Cadastros> {
 
   // Itens
 
+  ({String desc, String? ref, double minimo, double maximo, double custo, String? barras}) _validarCamposItem({
+    required String descricao,
+    String? referencia,
+    required double minimo,
+    required double maximo,
+    required double custoReferencia,
+    String? codigoBarras,
+    String? codigoIgnorado,
+  }) {
+    final desc = RegrasCadastro.padronizarDescricao(descricao);
+    if (desc.length < 3) throw ArgumentError('A descrição é obrigatória');
+    final ref = referencia == null || referencia.trim().isEmpty ? null : referencia.trim();
+    if (ref != null && state.itens.any((i) => i.codigo != codigoIgnorado && i.referencia == ref)) throw ArgumentError('O código de referência $ref já está em outro item');
+    if (!minimo.isFinite || minimo < 0) throw ArgumentError('O estoque mínimo não pode ser negativo');
+    if (!maximo.isFinite || maximo < 0) throw ArgumentError('O estoque máximo não pode ser negativo');
+    if (!custoReferencia.isFinite || custoReferencia < 0) throw ArgumentError('O custo de referência não pode ser negativo');
+    if (maximo > 0 && minimo > maximo) throw ArgumentError('O mínimo não pode ser maior que o máximo');
+    final barras = codigoBarras == null || codigoBarras.trim().isEmpty ? null : codigoBarras.trim();
+    if (barras != null && state.itens.any((i) => i.codigo != codigoIgnorado && i.codigoBarras == barras)) throw ArgumentError('Este código de barras já está em outro item');
+    return (desc: desc, ref: ref, minimo: minimo, maximo: maximo, custo: custoReferencia, barras: barras);
+  }
+
   /// Cadastra um item novo com o próximo código sequencial. [referencia] é o
   /// código que a empresa já usava (não pode repetir). A descrição é
   /// padronizada. Devolve o item como ficou.
@@ -98,35 +120,53 @@ class CadastrosNotifier extends Notifier<Cadastros> {
     String? codigoBarras,
     String? observacao,
   }) {
-    final desc = RegrasCadastro.padronizarDescricao(descricao);
-    if (desc.length < 3) throw ArgumentError('A descrição é obrigatória');
+    final v = _validarCamposItem(descricao: descricao, referencia: referencia, minimo: minimo, maximo: maximo, custoReferencia: custoReferencia, codigoBarras: codigoBarras);
     final cod = RegrasCadastro.proximoCodigo(state.itens);
-    final ref = referencia == null || referencia.trim().isEmpty ? null : referencia.trim();
-    if (ref != null && state.itens.any((i) => i.referencia == ref)) throw ArgumentError('O código de referência $ref já está em outro item');
-    if (maximo > 0 && minimo > maximo) throw ArgumentError('O mínimo não pode ser maior que o máximo');
-    final barras = codigoBarras == null || codigoBarras.trim().isEmpty ? null : codigoBarras.trim();
-    if (barras != null && state.itens.any((i) => i.codigoBarras == barras)) throw ArgumentError('Este código de barras já está em outro item');
     final item = ItemCadastro(
       codigo: cod,
-      descricao: desc,
+      descricao: v.desc,
       categoria: categoria,
       unidade: unidade,
       controle: controle,
-      custoReferencia: custoReferencia,
-      minimo: minimo,
-      maximo: maximo,
+      custoReferencia: v.custo,
+      minimo: v.minimo,
+      maximo: v.maximo,
       fornecedores: fornecedores,
-      codigoBarras: barras,
+      codigoBarras: v.barras,
       observacao: observacao,
-      referencia: ref,
+      referencia: v.ref,
     );
     state = state.copyWith(itens: [...state.itens, item]);
     return item;
   }
 
   void atualizarItem(ItemCadastro novo) {
-    if (novo.maximo > 0 && novo.minimo > novo.maximo) throw ArgumentError('O mínimo não pode ser maior que o máximo');
-    final x = novo.copyWith(descricao: RegrasCadastro.padronizarDescricao(novo.descricao));
+    final v = _validarCamposItem(
+      descricao: novo.descricao,
+      referencia: novo.referencia,
+      minimo: novo.minimo,
+      maximo: novo.maximo,
+      custoReferencia: novo.custoReferencia,
+      codigoBarras: novo.codigoBarras,
+      codigoIgnorado: novo.codigo,
+    );
+    final x = ItemCadastro(
+      codigo: novo.codigo,
+      descricao: v.desc,
+      categoria: novo.categoria,
+      unidade: novo.unidade,
+      controle: novo.controle,
+      custoReferencia: v.custo,
+      minimo: v.minimo,
+      maximo: v.maximo,
+      fornecedores: novo.fornecedores,
+      codigoBarras: v.barras,
+      observacao: novo.observacao,
+      referencia: v.ref,
+      ativo: novo.ativo,
+      familia: novo.familia,
+      forma: novo.forma,
+    );
     state = state.copyWith(itens: [for (final i in state.itens) i.codigo == novo.codigo ? x : i]);
   }
 
@@ -139,7 +179,7 @@ class CadastrosNotifier extends Notifier<Cadastros> {
     if (!RegExp(r'^[A-Z0-9]{2,5}$').hasMatch(prefixo)) throw ArgumentError('O prefixo tem de 2 a 5 letras ou números (ex.: URN, MAT)');
     if (c.nome.trim().isEmpty) throw ArgumentError('Dê um nome à categoria');
     if (nova && state.categoria(prefixo) != null) throw ArgumentError('Já existe a categoria $prefixo');
-    final cat = CategoriaItem(prefixo: prefixo, nome: c.nome.trim(), icone: c.icone, descricao: c.descricao, ativo: c.ativo, forma: c.forma);
+    final cat = CategoriaItem(prefixo: prefixo, nome: c.nome.trim(), icone: c.icone, descricao: c.descricao, ativo: c.ativo, forma: c.forma, patrimonial: c.patrimonial);
     state = state.copyWith(
       categorias: nova ? [...state.categorias, cat] : [for (final x in state.categorias) x.prefixo == prefixo ? cat : x],
       itens: [for (final i in state.itens) i.categoria.prefixo == prefixo ? i.copyWith(categoria: cat) : i],
@@ -149,10 +189,12 @@ class CadastrosNotifier extends Notifier<Cadastros> {
   // Unidades
 
   void salvarUnidade(UnidadeMedida u, {bool nova = false}) {
-    if (u.sigla.trim().isEmpty || u.nome.trim().isEmpty) throw ArgumentError('Sigla e nome são obrigatórios');
-    if (nova && state.unidade(u.sigla.trim()) != null) throw ArgumentError('Já existe a unidade ${u.sigla}');
-    final x = UnidadeMedida(sigla: u.sigla.trim(), nome: u.nome.trim(), fracionada: u.fracionada, ativo: u.ativo);
-    state = state.copyWith(unidades: nova ? [...state.unidades, x] : [for (final y in state.unidades) y.sigla == x.sigla ? x : y]);
+    final sigla = u.sigla.trim();
+    final nome = u.nome.trim();
+    if (sigla.isEmpty || nome.isEmpty) throw ArgumentError('Sigla e nome são obrigatórios');
+    if (nova && state.unidade(sigla) != null) throw ArgumentError('Já existe a unidade $sigla');
+    final x = UnidadeMedida(sigla: sigla, nome: nome, fracionada: u.fracionada, ativo: u.ativo);
+    state = state.copyWith(unidades: nova ? [...state.unidades, x] : [for (final y in state.unidades) y.sigla.toLowerCase() == sigla.toLowerCase() ? x : y]);
   }
 
   // Locais
@@ -163,7 +205,7 @@ class CadastrosNotifier extends Notifier<Cadastros> {
     if (l.nome.trim().isEmpty) throw ArgumentError('Dê um nome ao local');
     if (nova && state.local(cod) != null) throw ArgumentError('Já existe o local $cod');
     if (l.niveis < 0 || l.niveis > 12) throw ArgumentError('Os níveis vão de 0 a 12');
-    final x = LocalEstoque(codigo: cod, nome: l.nome.trim(), tipo: l.tipo, corredores: l.corredores, niveis: l.niveis, ativo: l.ativo, categorias: l.categorias);
+    final x = LocalEstoque(codigo: cod, nome: l.nome.trim(), tipo: l.tipo, corredores: l.corredores, niveis: l.niveis, ativo: l.ativo, categorias: l.categorias, filial: l.filial);
     state = state.copyWith(locais: nova ? [...state.locais, x] : [for (final y in state.locais) y.codigo == cod ? x : y]);
   }
 
@@ -180,16 +222,34 @@ class CadastrosNotifier extends Notifier<Cadastros> {
 
   // Fornecedores
 
-  Fornecedor cadastrarFornecedor(Fornecedor f) {
+  void _validarFornecedor(Fornecedor f, {String? codigoIgnorado}) {
+    if (f.nomeFantasia.trim().isEmpty && f.razaoSocial.trim().isEmpty) throw ArgumentError('Informe o nome fantasia ou a razão social');
     if (!RegrasCadastro.cnpjValido(f.cnpj)) throw ArgumentError('CNPJ inválido');
-    if (state.fornecedores.any((x) => x.cnpj == f.cnpj)) throw ArgumentError('Fornecedor já cadastrado');
+    final digitos = f.cnpj.replaceAll(RegExp(r'\D'), '');
+    if (state.fornecedores.any((x) => x.codigo != codigoIgnorado && x.cnpj.replaceAll(RegExp(r'\D'), '') == digitos)) throw ArgumentError('Fornecedor já cadastrado');
+    if (f.prazoEntregaDias < 0) throw ArgumentError('O prazo de entrega não pode ser negativo');
+  }
+
+  Fornecedor cadastrarFornecedor(Fornecedor f) {
+    if (state.fornecedores.any((x) => x.codigo == f.codigo)) throw ArgumentError('Já existe um fornecedor com o código ${f.codigo}');
+    _validarFornecedor(f);
     state = state.copyWith(fornecedores: [...state.fornecedores, f]);
     return f;
   }
 
-  void atualizarFornecedor(Fornecedor f) => state = state.copyWith(fornecedores: [for (final x in state.fornecedores) x.codigo == f.codigo ? f : x]);
+  void atualizarFornecedor(Fornecedor f) {
+    _validarFornecedor(f, codigoIgnorado: f.codigo);
+    state = state.copyWith(fornecedores: [for (final x in state.fornecedores) x.codigo == f.codigo ? f : x]);
+  }
 
-  String proximoCodigoFornecedor() => 'F${(state.fornecedores.length + 1).toString().padLeft(3, '0')}';
+  String proximoCodigoFornecedor() {
+    var maior = 0;
+    for (final f in state.fornecedores) {
+      final n = int.tryParse(f.codigo.replaceAll(RegExp(r'\D'), '')) ?? 0;
+      if (n > maior) maior = n;
+    }
+    return 'F${(maior + 1).toString().padLeft(3, '0')}';
+  }
 }
 
 /// Eventos entre módulos (mais novo no fim).

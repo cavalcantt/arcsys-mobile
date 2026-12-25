@@ -14,7 +14,7 @@ enum PerfilCelular {
 /// Almoxarife e equipe operacional usam o celular para executar; os demais
 /// cargos acompanham. No computador todos continuam vendo tudo.
 PerfilCelular perfilDoCargo(Cargo? cargo) => switch (cargo) {
-  Cargo.almoxarife || Cargo.operacional => PerfilCelular.operacao,
+  Cargo.almoxarife || Cargo.operacional || Cargo.motorista || Cargo.tecnicoManutencao => PerfilCelular.operacao,
   _ => PerfilCelular.gestao,
 };
 

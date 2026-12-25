@@ -115,14 +115,94 @@ void main() {
   });
 
   test('histórico de preço: último, menor, maior e quanto subiu', () {
-    PedidoCompra p(String cod, String forn, DateTime d, double preco) =>
-        PedidoCompra(codigo: cod, fornecedor: forn, linhas: [(item: '23', quantidade: 10, preco: preco)], emissao: d, previsao: d);
-    final h = HistoricoPreco.dosPedidos([p('A', 'F001', DateTime(2026, 9), 10), p('B', 'F002', DateTime(2026, 11), 12), p('C', 'F001', DateTime(2026, 10), 9)]).single;
+    PedidoCompra p(String cod, String forn, DateTime d, double preco, {bool cancelado = false}) =>
+        PedidoCompra(codigo: cod, fornecedor: forn, linhas: [(item: '23', quantidade: 10, preco: preco)], emissao: d, previsao: d, cancelado: cancelado);
+    final h = HistoricoPreco.dosPedidos([
+      p('A', 'F001', DateTime(2026, 9), 10),
+      p('B', 'F002', DateTime(2026, 11), 12),
+      p('C', 'F001', DateTime(2026, 10), 9),
+      p('D', 'F003', DateTime(2026, 12), 1, cancelado: true),
+    ]).single;
     expect(h.ultimo, 12);
     expect(h.menor, 9);
     expect(h.maior, 12);
     expect(h.variacao, closeTo(12 / 9 - 1, 1e-9));
     expect(h.melhorPorFornecedor, {'F002': 12, 'F001': 9});
+  });
+
+  test('desempate em vencedores() usa menor prazoDias', () {
+    final c = Cotacao(
+      codigo: 'C-EMP',
+      data: _d,
+      itens: const [(item: 'A', quantidade: 5)],
+      propostas: const [
+        Proposta(fornecedor: 'LENTO', prazoDias: 7, precos: {'A': 10}),
+        Proposta(fornecedor: 'RAPIDO', prazoDias: 2, precos: {'A': 10}),
+      ],
+    );
+    expect(c.vencedores()['A'], 'RAPIDO');
+  });
+
+  test('frete entra no total e na alçada da diretoria', () {
+    final c = criar(cargo: Cargo.comprador);
+    final p = c.read(pedidosProvider.notifier).emitir(
+      fornecedor: 'F001',
+      linhas: const [(item: '1', quantidade: 1, preco: 4800)],
+      frete: 400,
+    );
+    expect(p.total, 5200);
+    expect(c.read(pedidosProvider.notifier).podeAprovar(p), isFalse);
+    expect(() => c.read(pedidosProvider.notifier).avancar(p.codigo), throwsStateError);
+  });
+
+  test('CotacoesNotifier valida 0 fornecedores, NaN, fechamento duplo e justificativa', () {
+    final c = criar();
+    final cn = c.read(cotacoesProvider.notifier);
+    expect(() => cn.criar(itens: const [(item: '23', quantidade: 5)], fornecedores: const []), throwsArgumentError);
+
+    final cot = cn.criar(itens: const [(item: '1', quantidade: 3)], fornecedores: const ['F001', 'F002']);
+    expect(() => cn.registrarResposta(cot.codigo, 'F001', precos: const {'1': double.nan}, prazoDias: 2), throwsArgumentError);
+    cn.registrarResposta(cot.codigo, 'F001', precos: const {'1': 2000}, prazoDias: 5);
+    cn.registrarResposta(cot.codigo, 'F002', precos: const {'1': 2200}, prazoDias: 2);
+    expect(
+      () => cn.fechar(cot.codigo),
+      throwsArgumentError,
+      reason: 'menos de 3 respostas acima do limite exige justificativa',
+    );
+    cn.fechar(cot.codigo, justificativa: 'Apenas dois fornecedores disponíveis no prazo.');
+    expect(() => cn.fechar(cot.codigo), throwsStateError);
+  });
+
+  test('recebimento parcial com qtd 0 não exige lote/validade', () {
+    final c = criar();
+    final enviado = c.read(pedidosProvider).firstWhere((p) => p.etapa == EtapaPedido.enviado);
+    final zeros = {for (final l in enviado.linhas) l.item: 0.0};
+    expect(() => c.read(pedidosProvider.notifier).receber(enviado.codigo, notaFiscal: 'NF 2', quantidades: zeros), throwsStateError);
+
+    final cad = c.read(cadastrosProvider);
+    final controlado = enviado.linhas.firstWhere((l) => cad.item(l.item)?.controle == ControleItem.loteValidade);
+    final outro = enviado.linhas.where((l) => l.item != controlado.item).firstOrNull;
+    if (outro != null) {
+      final parciais = {for (final l in enviado.linhas) l.item: l.item == controlado.item ? 0.0 : l.quantidade};
+      final lotesSemControlado = {
+        for (final l in enviado.linhas)
+          if (l.item != controlado.item && cad.item(l.item)?.controle == ControleItem.loteValidade) l.item: (lote: 'L-OK', validade: DateTime(2027, 8, 1)),
+      };
+      c.read(pedidosProvider.notifier).receber(enviado.codigo, notaFiscal: 'NF PARCIAL', quantidades: parciais, lotes: lotesSemControlado);
+      final e = c.read(integracaoProvider).single as RecebimentoCompra;
+      expect(e.itens.any((i) => i.codigo == controlado.item), isFalse);
+    }
+  });
+
+  test('RequisicoesNotifier: reenviar volta para aguardandoAnalise', () {
+    final c = criar();
+    final rn = c.read(requisicoesProvider.notifier);
+    final r = rn.criar(setor: 'CER', itens: const [(item: '23', quantidade: 3)]);
+    rn.devolver(r.codigo, 'Falta justificativa de uso.');
+    expect(c.read(requisicoesProvider).firstWhere((x) => x.codigo == r.codigo).situacao, SituacaoRequisicao.devolvida);
+    rn.reenviar(r.codigo, motivo: 'Justificativa atualizada pelo setor.', itens: const [(item: '23', quantidade: 4)]);
+    expect(c.read(requisicoesProvider).firstWhere((x) => x.codigo == r.codigo).situacao, SituacaoRequisicao.aguardandoAnalise);
+    expect(() => rn.reenviar(r.codigo, motivo: 'Tentativa inválida de reenvio.', itens: const [(item: '23', quantidade: 4)]), throwsStateError);
   });
 }
 

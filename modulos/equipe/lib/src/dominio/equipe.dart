@@ -2,7 +2,18 @@ import 'package:flutter/foundation.dart';
 import 'package:nucleo/nucleo.dart';
 
 /// Cargos do portal das empresas, na ordem em que aparecem.
-const cargosEmpresa = [Cargo.diretoria, Cargo.gerente, Cargo.comprador, Cargo.almoxarife, Cargo.operacional, Cargo.administrador];
+const cargosEmpresa = [
+  Cargo.diretoria,
+  Cargo.gerente,
+  Cargo.comprador,
+  Cargo.almoxarife,
+  Cargo.analistaFinanceiro,
+  Cargo.analistaRh,
+  Cargo.tecnicoManutencao,
+  Cargo.motorista,
+  Cargo.operacional,
+  Cargo.administrador,
+];
 
 /// Uma pessoa da equipe. O cargo dá o acesso padrão; as exceções da pessoa
 /// ([telasExtras] e [telasOcultas]) valem por cima dele.

@@ -26,10 +26,15 @@ class Usuario {
   /// Telas (caminho) que a pessoa não vê mesmo o cargo vendo.
   final Set<String> telasOcultas;
 
-  String get primeiroNome => nome.split(' ').first;
+  String get primeiroNome {
+    final limpo = nome.trim();
+    return limpo.isEmpty ? '' : limpo.split(RegExp(r'\s+')).first;
+  }
 
   String get iniciais {
-    final partes = nome.trim().split(RegExp(r'\s+'));
+    final limpo = nome.trim();
+    if (limpo.isEmpty) return '?';
+    final partes = limpo.split(RegExp(r'\s+'));
     if (partes.length == 1) return partes.first.substring(0, 1).toUpperCase();
     return (partes.first[0] + partes.last[0]).toUpperCase();
   }

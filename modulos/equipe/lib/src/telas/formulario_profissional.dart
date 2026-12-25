@@ -76,7 +76,7 @@ Future<void> abrirProfissional(BuildContext context, WidgetRef ref, {Profissiona
               Expanded(
                 child: DropdownButtonFormField<Cargo>(
                   isExpanded: true,
-                  initialValue: cargo,
+                  initialValue: cargosEmpresa.contains(cargo) ? cargo : null,
                   decoration: const InputDecoration(labelText: 'Cargo'),
                   items: [for (final c in cargosEmpresa) DropdownMenuItem(value: c, child: Text(c.rotulo))],
                   onChanged: (v) => set(() {
@@ -91,7 +91,7 @@ Future<void> abrirProfissional(BuildContext context, WidgetRef ref, {Profissiona
               Expanded(
                 child: DropdownButtonFormField<String?>(
                   isExpanded: true,
-                  initialValue: setor,
+                  initialValue: setor != null && setores.any((s) => s.codigo == setor) ? setor : null,
                   decoration: const InputDecoration(labelText: 'Setor'),
                   items: [
                     const DropdownMenuItem<String?>(value: null, child: Text('Sem setor')),

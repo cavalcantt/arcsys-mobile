@@ -12,8 +12,15 @@ import '../dominio/placa.dart';
 Future<void> abrirPlaca(BuildContext context, WidgetRef ref, {Placa? editar}) {
   final acoes = ref.read(acoesPlacaProvider);
   final cad = ref.read(cadastrosProvider);
-  var acao = editar?.acao ?? acoes.first.id;
-  var local = editar?.local ?? cad.locaisAtivos.first.codigo;
+  final locais = cad.locaisAtivos;
+  if (acoes.isEmpty || locais.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(acoes.isEmpty ? 'Nenhuma ação de placa disponível.' : 'Cadastre ao menos um local ativo antes de criar placas.')),
+    );
+    return Future.value();
+  }
+  var acao = (editar != null && acoes.any((a) => a.id == editar.acao)) ? editar.acao : acoes.first.id;
+  var local = (editar != null && locais.any((l) => l.codigo == editar.local)) ? editar.local : locais.first.codigo;
   String? endereco = editar?.endereco;
   final nome = TextEditingController(text: editar?.nome);
   return abrirFormularioSimples(
@@ -39,9 +46,9 @@ Future<void> abrirPlaca(BuildContext context, WidgetRef ref, {Placa? editar}) {
               Expanded(
                 child: DropdownButtonFormField<String>(
                   isExpanded: true,
-                  initialValue: local,
+                  initialValue: locais.any((x) => x.codigo == local) ? local : locais.first.codigo,
                   decoration: const InputDecoration(labelText: 'Estoque onde fica'),
-                  items: [for (final x in cad.locaisAtivos) DropdownMenuItem(value: x.codigo, child: Text(x.rotulo))],
+                  items: [for (final x in locais) DropdownMenuItem(value: x.codigo, child: Text(x.rotulo))],
                   onChanged: (v) => set(() {
                     local = v ?? local;
                     endereco = null;
@@ -53,7 +60,7 @@ Future<void> abrirPlaca(BuildContext context, WidgetRef ref, {Placa? editar}) {
                 Expanded(
                   child: DropdownButtonFormField<String?>(
                     isExpanded: true,
-                    initialValue: endereco,
+                    initialValue: l.enderecos.contains(endereco) ? endereco : null,
                     decoration: const InputDecoration(labelText: 'Prateleira (opcional)'),
                     items: [
                       const DropdownMenuItem<String?>(value: null, child: Text('O estoque todo')),
@@ -88,7 +95,14 @@ Future<void> abrirPlaca(BuildContext context, WidgetRef ref, {Placa? editar}) {
 Future<void> abrirConjunto(BuildContext context, WidgetRef ref) {
   final acoes = ref.read(acoesPlacaProvider);
   final cad = ref.read(cadastrosProvider);
-  var local = cad.locaisAtivos.first.codigo;
+  final locais = cad.locaisAtivos;
+  if (acoes.isEmpty || locais.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(acoes.isEmpty ? 'Nenhuma ação de placa disponível.' : 'Cadastre ao menos um local ativo antes de criar placas.')),
+    );
+    return Future.value();
+  }
+  var local = locais.first.codigo;
   String? endereco;
   final marcadas = <String>{
     for (final a in acoes)
@@ -107,9 +121,9 @@ Future<void> abrirConjunto(BuildContext context, WidgetRef ref) {
         children: [
           DropdownButtonFormField<String>(
             isExpanded: true,
-            initialValue: local,
+            initialValue: locais.any((x) => x.codigo == local) ? local : locais.first.codigo,
             decoration: const InputDecoration(labelText: 'Estoque'),
-            items: [for (final x in cad.locaisAtivos) DropdownMenuItem(value: x.codigo, child: Text(x.rotulo))],
+            items: [for (final x in locais) DropdownMenuItem(value: x.codigo, child: Text(x.rotulo))],
             onChanged: (v) => set(() {
               local = v ?? local;
               endereco = null;
@@ -119,7 +133,7 @@ Future<void> abrirConjunto(BuildContext context, WidgetRef ref) {
             const SizedBox(height: Espaco.g),
             DropdownButtonFormField<String?>(
               isExpanded: true,
-              initialValue: endereco,
+              initialValue: l.enderecos.contains(endereco) ? endereco : null,
               decoration: const InputDecoration(labelText: 'Prateleira (opcional)'),
               items: [
                 const DropdownMenuItem<String?>(value: null, child: Text('O estoque todo')),

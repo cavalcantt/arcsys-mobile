@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
+import '../dados/banco.dart';
 import '../dados/providers.dart';
 import '../dominio/motor.dart';
 import '../dominio/movimento.dart';
@@ -47,6 +48,7 @@ class _PainelAoVivoState extends ConsumerState<PainelAoVivo> {
   }
 
   void _alternar() {
+    if (ref.read(bancoAtivoProvider)) return;
     ref.read(aoVivoProvider.notifier).alternar();
     _timer?.cancel();
     if (ref.read(aoVivoProvider)) {
@@ -57,7 +59,7 @@ class _PainelAoVivoState extends ConsumerState<PainelAoVivo> {
 
   /// Demonstração: lança um uso pequeno de algum setor, como a equipe faria.
   void _simular() {
-    if (!mounted) return;
+    if (!mounted || ref.read(bancoAtivoProvider)) return;
     const opcoes = [('29', 2.0, 'PRE', 'PRP'), ('30', 1.0, 'PRE', 'PRP'), ('23', 2.0, 'ALM', 'CER'), ('21', 1.0, 'ALM', 'CER'), ('34', 1.0, 'ALM', 'CER'), ('10', 1.0, 'ALM', 'PRP')];
     final (item, q, local, setor) = opcoes[_rnd.nextInt(opcoes.length)];
     try {

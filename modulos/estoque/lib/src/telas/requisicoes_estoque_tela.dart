@@ -163,7 +163,7 @@ class _RequisicoesEstoqueTelaState extends ConsumerState<RequisicoesEstoqueTela>
         TrilhaPontos(
           etapas: r.tipo == TipoRequisicao.retirada ? const ['Pedido', 'Entregue'] : const ['Pedido', 'Em caminho', 'Recebida'],
           atual: switch (r.situacao) {
-            SituacaoRequisicao.aberta || SituacaoRequisicao.recusada => 0,
+            SituacaoRequisicao.aguardandoAprovacao || SituacaoRequisicao.aberta || SituacaoRequisicao.recusada => 0,
             SituacaoRequisicao.emCaminho => 1,
             SituacaoRequisicao.entregue => 1,
             _ => 2,

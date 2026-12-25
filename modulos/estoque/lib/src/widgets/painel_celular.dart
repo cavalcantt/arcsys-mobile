@@ -79,7 +79,11 @@ class PainelCelular extends ConsumerWidget {
                       spacing: 8,
                       runSpacing: 6,
                       children: [
-                        _Chip(texto: '${saldo7 >= 0 ? '↑' : '↓'} ${Formato.moedaCurta(saldo7.abs())} em 7 dias', cor: saldo7 >= 0 ? Cores.sucesso : Cores.textoSuave),
+                        _Chip(
+                          texto: '${Formato.moedaCurta(saldo7.abs())} em 7 dias',
+                          cor: saldo7 >= 0 ? Cores.sucesso : Cores.textoSuave,
+                          icone: saldo7 >= 0 ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+                        ),
                         // dinheiro que já saiu do caixa e não vira serviço:
                         // some do painel quando não há lote vencido
                         if (vencido > 0.009) _Chip(texto: '${Formato.moedaCurta(vencido)} vencido', cor: Cores.perigo),
@@ -276,19 +280,32 @@ class _Bolha extends StatelessWidget {
 }
 
 class _Chip extends StatelessWidget {
-  const _Chip({required this.texto, required this.cor});
+  const _Chip({required this.texto, required this.cor, this.icone});
   final String texto;
   final Color cor;
+  final IconData? icone;
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-    decoration: BoxDecoration(color: cor.withValues(alpha: .10), borderRadius: BorderRadius.circular(999)),
-    child: Text(
+  Widget build(BuildContext context) {
+    final rotulo = Text(
       texto,
       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: cor),
-    ),
-  );
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(color: cor.withValues(alpha: .10), borderRadius: BorderRadius.circular(999)),
+      child: icone == null
+          ? rotulo
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icone, size: 13, color: cor),
+                const SizedBox(width: 4),
+                Flexible(child: rotulo),
+              ],
+            ),
+    );
+  }
 }
 
 class _Mini extends StatelessWidget {

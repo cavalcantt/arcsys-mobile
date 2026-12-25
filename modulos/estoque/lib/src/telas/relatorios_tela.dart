@@ -28,6 +28,7 @@ class _RelatoriosTelaState extends ConsumerState<RelatoriosTela> {
   TipoRelatorio _tipo = TipoRelatorio.movimentacoes;
   Periodo? _periodo;
   String? _setor;
+  String _busca = '';
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +37,7 @@ class _RelatoriosTelaState extends ConsumerState<RelatoriosTela> {
     final hoje = ref.watch(hojeProvider);
     final periodo = _periodo ?? Periodo.atalhos(hoje)[1];
 
-    final relatorio = montarRelatorio(
+    final relatorioBruto = montarRelatorio(
       _tipo,
       motor: ref.watch(motorProvider),
       cadastros: cad,
@@ -46,6 +47,18 @@ class _RelatoriosTelaState extends ConsumerState<RelatoriosTela> {
       ate: periodo.fim,
       // o filtro guarda o nome; o relatório compara pelo código
       setor: _setor == null ? null : cad.setores.where((s) => s.nome == _setor).firstOrNull?.codigo,
+    );
+    final q = RegrasCadastro.normalizar(_busca.trim());
+    final linhasFiltradas = q.isEmpty
+        ? relatorioBruto.linhas
+        : [
+            for (final l in relatorioBruto.linhas)
+              if (RegrasCadastro.normalizar('${l.titulo} ${l.detalhe}').contains(q)) l,
+          ];
+    final Relatorio relatorio = (
+      resumo: q.isEmpty ? relatorioBruto.resumo : '${relatorioBruto.resumo} · ${Formato.plural(linhasFiltradas.length, 'linha encontrada', 'linhas encontradas')}',
+      linhas: linhasFiltradas,
+      total: relatorioBruto.total,
     );
 
     return TelaPadrao(
@@ -73,7 +86,7 @@ class _RelatoriosTelaState extends ConsumerState<RelatoriosTela> {
           id: 'filtros',
           child: BarraFiltros(
             dica: 'Buscar no relatório',
-            aoBuscar: (_) {},
+            aoBuscar: (v) => setState(() => _busca = v),
             periodo: periodo,
             hoje: hoje,
             aoMudarPeriodo: (p) => setState(() => _periodo = p),

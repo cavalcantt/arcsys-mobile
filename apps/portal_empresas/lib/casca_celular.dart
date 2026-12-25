@@ -1,6 +1,5 @@
 import 'package:cadastros/cadastros.dart';
 import 'package:compras/compras.dart';
-import 'package:equipe/equipe.dart';
 import 'package:estoque/estoque.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +11,7 @@ import 'avisos.dart';
 import 'casca_celular_barra.dart';
 import 'catalogo.dart';
 import 'demonstracao_modulo.dart';
+import 'entrar_tela.dart';
 import 'identidade_modulo.dart';
 
 /// Telas que abrem no celular. As outras (cadastros, configurações, kits,
@@ -63,6 +63,23 @@ const _barras = <ModuloId, List<DestinoBarra>>{
 /// A primeira tela de cada módulo no celular (o seletor de módulos leva para ela).
 const inicioNoCelular = <ModuloId, String>{ModuloId.almoxarifado: '/estoque', ModuloId.compras: '/compras/painel', ModuloId.patrimonio: '/patrimonio', ModuloId.servicos: '/servicos', ModuloId.frota: '/frota', ModuloId.identificacao: '/placas'};
 
+/// Resolve a tela inicial efetiva do módulo para o perfil atual.
+String? inicioEfetivoDoModulo(ModuloId id, {required bool ehGestor, required bool Function(String) pode}) {
+  if (id == ModuloId.compras && !ehGestor) {
+    if (pode('/compras/requisicoes')) return '/compras/requisicoes';
+    if (pode('/compras')) return '/compras';
+    if (pode('/compras/pedidos')) return '/compras/pedidos';
+  }
+  final pref = inicioNoCelular[id];
+  if (pref != null && pode(pref)) return pref;
+  final mod = catalogoModulos[id];
+  if (mod == null) return null;
+  for (final t in mod.todasAsTelas) {
+    if (telasNoCelular.contains(t.caminho) && pode(t.caminho)) return t.caminho;
+  }
+  return null;
+}
+
 /// Moldura do celular no estilo dos apps: topo limpo (logo e avisos), a tela,
 /// e embaixo uma barra flutuante em pílula com o botão redondo da IA ao
 /// lado, que abre o "Pergunte ao estoque".
@@ -88,7 +105,7 @@ class CascaCelular extends ConsumerWidget {
     final operacao = perfilEfetivoCelular(u?.cargo, visaoOverride) == PerfilCelular.operacao;
     final meus = [
       for (final m in catalogoModulos.values)
-        if (org.contratou(m.id) && (u?.podeAbrir(m.id) ?? false) && inicioNoCelular.containsKey(m.id) && pode(inicioNoCelular[m.id]!)) m.id,
+        if (org.contratou(m.id) && (u?.podeAbrir(m.id) ?? false) && inicioNoCelular.containsKey(m.id) && inicioEfetivoDoModulo(m.id, ehGestor: ehGestor, pode: pode) != null) m.id,
     ];
     final atualMod = moduloDoCaminho(caminho) ?? (meus.isEmpty ? ModuloId.almoxarifado : meus.first);
     final usarQrNaBarra = atualMod == ModuloId.almoxarifado && pode('/estoque/leitor');
@@ -124,7 +141,7 @@ class CascaCelular extends ConsumerWidget {
     final atual = destinos.indexWhere((d) => d.caminho == caminho);
 
     final cor = Theme.of(context).colorScheme.primary;
-    final inicioMod = inicioNoCelular[atualMod] ?? '/estoque';
+    final inicioMod = inicioEfetivoDoModulo(atualMod, ehGestor: ehGestor, pode: pode) ?? '/estoque';
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -229,7 +246,7 @@ class CascaCelular extends ConsumerWidget {
                         dica: 'Ler QR, código ou placa',
                         aoTocar: () => context.go('/estoque/leitor'),
                       )
-                    else
+                    else if (atualMod == ModuloId.almoxarifado && org.contratou(ModuloId.almoxarifado) && (u?.podeAbrir(ModuloId.almoxarifado) ?? false))
                       Builder(
                         builder: (ctx) => BotaoFlutuanteCelular(
                           icone: Icons.auto_awesome_rounded,
@@ -251,6 +268,8 @@ class CascaCelular extends ConsumerWidget {
   /// "Mais": o pouco que não entra na barra, os outros módulos e quem está usando o app.
   void _abrirMais(BuildContext context, WidgetRef ref, Map<String, TelaModulo> telas, bool Function(String) pode, ModuloId atualMod, List<ModuloId> meus) {
     final u = ref.read(usuarioProvider);
+    final perms = ref.read(permissoesSistemaProvider);
+    final ehGestor = podeFazer(u, PermissaoSistema.verBI, perms);
     final operacao = perfilEfetivoCelular(u?.cargo, ref.read(visaoCelularOverrideProvider)) == PerfilCelular.operacao;
     // quem opera tem ler a etiqueta e o inventário nos cartões de Lançamentos:
     // aqui sobra só a validade
@@ -265,7 +284,7 @@ class CascaCelular extends ConsumerWidget {
       '/estoque/balcao',
       '/estoque/atendimentos',
     ];
-    const noMaisCompras = ['/compras/requisicoes', '/compras/painel'];
+    final noMaisCompras = ['/compras/requisicoes', if (ehGestor) '/compras/painel'];
     final lista = [
       if (atualMod == ModuloId.almoxarifado)
         for (final c in operacao ? noMaisDaOperacao : noMaisDaGestao)
@@ -275,7 +294,7 @@ class CascaCelular extends ConsumerWidget {
           if (pode(c) && c != caminho) telas[c]!,
       // os outros módulos da pessoa entram como atalho para o início deles
       for (final m in meus)
-        if (m != atualMod) TelaModulo(caminho: inicioNoCelular[m]!, titulo: m.nomePara(TipoOrganizacao.empresa), descricao: m.descricao, icone: m.icone, construir: (_) => const SizedBox.shrink()),
+        if (m != atualMod) TelaModulo(caminho: inicioEfetivoDoModulo(m, ehGestor: ehGestor, pode: pode) ?? inicioNoCelular[m]!, titulo: m.nomePara(TipoOrganizacao.empresa), descricao: m.descricao, icone: m.icone, construir: (_) => const SizedBox.shrink()),
     ];
     mostrarModal<void>(
       context,
@@ -307,14 +326,9 @@ class CascaCelular extends ConsumerWidget {
                       ),
                     ),
                     TextButton(
-                      onPressed: () {
+                      onPressed: () async {
                         Navigator.pop(ctx);
-                        ref.read(visaoCelularOverrideProvider.notifier).definir(null);
-                        ref.read(filialAtivaProvider.notifier).definir(null);
-                        ref.invalidate(empresaEditadaProvider);
-                        if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).desligar();
-                        if (ref.read(bancoAtivoProvider)) ref.read(bancoEstoqueProvider).sair();
-                        ref.read(usuarioProvider.notifier).sair();
+                        await sairDaSessao(ref);
                       },
                       child: const Text('Sair'),
                     ),
@@ -335,21 +349,28 @@ class CascaCelular extends ConsumerWidget {
                 ),
                 const SizedBox(height: Espaco.m),
               ],
-              if (ref.read(empresasGrupoProvider).pontosApoio.length > 1) ...[
-                CampoRotulado(
-                  rotulo: 'Filial ativa',
-                  child: DropdownButtonFormField<String?>(
-                    isExpanded: true,
-                    initialValue: ref.read(filialAtivaProvider),
-                    items: [
-                      const DropdownMenuItem<String?>(value: null, child: Text('Todas as filiais', maxLines: 1, softWrap: false)),
-                      for (final f in ref.read(empresasGrupoProvider).pontosApoio) DropdownMenuItem<String?>(value: f, child: Text(f, maxLines: 1, softWrap: false)),
-                    ],
-                    onChanged: (v) {
-                      ref.read(filialAtivaProvider.notifier).definir(v);
-                      Navigator.pop(ctx);
-                    },
-                  ),
+              if (ref.read(empresasGrupoProvider).pontosApoio.toSet().length > 1) ...[
+                Builder(
+                  builder: (_) {
+                    final pontos = ref.read(empresasGrupoProvider).pontosApoio.toSet().toList();
+                    final atualFilial = ref.read(filialAtivaProvider);
+                    final valor = atualFilial != null && pontos.contains(atualFilial) ? atualFilial : null;
+                    return CampoRotulado(
+                      rotulo: 'Filial ativa',
+                      child: DropdownButtonFormField<String?>(
+                        isExpanded: true,
+                        initialValue: valor,
+                        items: [
+                          const DropdownMenuItem<String?>(value: null, child: Text('Todas as filiais', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis)),
+                          for (final f in pontos) DropdownMenuItem<String?>(value: f, child: Text(f, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis)),
+                        ],
+                        onChanged: (v) {
+                          ref.read(filialAtivaProvider.notifier).definir(v);
+                          Navigator.pop(ctx);
+                        },
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: Espaco.m),
               ],

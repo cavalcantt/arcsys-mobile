@@ -213,12 +213,14 @@ class PocketAiControlador extends Notifier<PocketAiEstado> {
   }
 
   void _responderLocal(String pergunta) {
+    final verValores = podeFazer(ref.read(usuarioProvider), PermissaoSistema.verValores, ref.read(permissoesSistemaProvider));
     final r = responder(
       pergunta,
       cadastros: ref.read(cadastrosProvider),
       motor: ref.read(motorProvider),
       alertas: ref.read(alertasProvider),
       hoje: ref.read(hojeProvider),
+      verValores: verValores,
     );
     final msg = MensagemPocketAi(
       minha: false,

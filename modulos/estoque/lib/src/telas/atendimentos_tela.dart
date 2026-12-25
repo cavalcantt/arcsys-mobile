@@ -1,6 +1,7 @@
 import 'package:cadastros/cadastros.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
 import '../dados/providers.dart';
@@ -24,7 +25,7 @@ class AtendimentosTela extends ConsumerStatefulWidget {
     PassoAjuda(
       alvo: 'lista',
       titulo: 'Trilha e baixa do kit',
-      texto: 'A linha de pontos mostra todas as etapas de uma vez: aberto, kit separado, velório e concluído. "Baixar kit inteiro" mostra todos os itens juntos e de qual lote cada um sai, e tira tudo do estoque num toque só. Se faltar algo, nada é baixado e o sistema diz o que falta.',
+      texto: 'A linha de pontos mostra todas as etapas de uma vez: aberto, kit separado, em execução e concluído. "Baixar kit inteiro" mostra todos os itens juntos e de qual lote cada um sai, e tira tudo do estoque num toque só. Se faltar algo, nada é baixado e o sistema diz o que falta.',
     ),
   ];
 
@@ -42,6 +43,9 @@ class _AtendimentosTelaState extends ConsumerState<AtendimentosTela> {
     final kits = ref.watch(kitsProvider);
     final config = ref.watch(configuracaoProvider);
     final motor = ref.watch(motorProvider);
+    final cad = ref.watch(cadastrosProvider);
+    final verValores = podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider));
+    final localBase = cad.local(config.localPadrao)?.codigo ?? cad.locaisAtivos.firstOrNull?.codigo ?? config.localPadrao;
     final celular = MediaQuery.sizeOf(context).width < Quebra.celular;
     final q = RegrasCadastro.normalizar(_busca.trim());
     KitServico? kit(String c) => kits.where((k) => k.codigo == c).firstOrNull;
@@ -79,19 +83,21 @@ class _AtendimentosTelaState extends ConsumerState<AtendimentosTela> {
           larguraMinima: 220,
           filhos: [
             CartaoIndicador(rotulo: 'Serviços em 30 dias', valor: Formato.inteiro(mes.length), icone: Icons.assignment_outlined, detalhe: 'Com o kit baixado'),
-            CartaoIndicador(rotulo: 'Custo médio de material', valor: Formato.moeda(custoMedio, casas: 0), icone: Icons.calculate_outlined, detalhe: 'Por serviço, pelo custo médio'),
-            CartaoIndicador(
-              rotulo: 'Material sobre o valor',
-              valor: receita == 0 ? '-' : Formato.porcento(custo / receita),
-              icone: Icons.pie_chart_outline_rounded,
-              detalhe: 'Quanto do preço dos planos vai em material',
-            ),
+            if (verValores) ...[
+              CartaoIndicador(rotulo: 'Custo médio de material', valor: Formato.moeda(custoMedio, casas: 0), icone: Icons.calculate_outlined, detalhe: 'Por serviço, pelo custo médio'),
+              CartaoIndicador(
+                rotulo: 'Material sobre o valor',
+                valor: receita == 0 ? '-' : Formato.porcento(custo / receita),
+                icone: Icons.pie_chart_outline_rounded,
+                detalhe: 'Quanto do preço dos planos vai em material',
+              ),
+            ],
           ],
         ),
         AlvoAjuda(
           id: 'filtros',
           child: BarraFiltros(
-            dica: 'Buscar atendimento, família ou plano',
+            dica: 'Buscar atendimento, solicitante ou plano',
             aoBuscar: (v) => setState(() => _busca = v),
             rapidos: [
               FiltroRapido('Todos', contagem: todos.length),
@@ -110,7 +116,7 @@ class _AtendimentosTelaState extends ConsumerState<AtendimentosTela> {
             porPagina: 20,
             vazio: const EstadoVazio(titulo: 'Nenhum atendimento', texto: 'Mude a busca ou o filtro.'),
             // celular: cartão de rastreio; computador: o cartão de sempre
-            cartao: (a) => celular ? CartaoServico(atendimento: a, kit: kit(a.kit)) : _CartaoAtendimento(atendimento: a, kit: kit(a.kit), motor: motor),
+            cartao: (a) => celular ? CartaoServico(atendimento: a, kit: kit(a.kit)) : _CartaoAtendimento(atendimento: a, kit: kit(a.kit), motor: motor, localBase: localBase, verValores: verValores),
           ),
         ),
       ],
@@ -119,10 +125,12 @@ class _AtendimentosTelaState extends ConsumerState<AtendimentosTela> {
 }
 
 class _CartaoAtendimento extends ConsumerWidget {
-  const _CartaoAtendimento({required this.atendimento, required this.kit, required this.motor});
+  const _CartaoAtendimento({required this.atendimento, required this.kit, required this.motor, required this.localBase, required this.verValores});
   final Atendimento atendimento;
   final KitServico? kit;
   final MotorEstoque motor;
+  final String localBase;
+  final bool verValores;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -152,8 +160,10 @@ class _CartaoAtendimento extends ConsumerWidget {
               ),
               if (!a.kitBaixado)
                 const EtiquetaAlerta('Sem baixa', cor: Cores.alerta, explicacao: 'O material ainda não saiu do estoque no sistema.')
+              else if (verValores)
+                Etiqueta('Material ${Formato.moeda(a.custoBaixado!, casas: 0)}', cor: Cores.inclusao)
               else
-                Etiqueta('Material ${Formato.moeda(a.custoBaixado!, casas: 0)}', cor: Cores.inclusao),
+                const Etiqueta('Kit baixado', cor: Cores.sucesso),
             ],
           ),
           const SizedBox(height: Espaco.m),
@@ -183,11 +193,11 @@ class _CartaoAtendimento extends ConsumerWidget {
     final motor = ref.read(motorProvider);
     final cad = ref.read(cadastrosProvider);
     final hoje = DateTime.now();
-    final faltas = kit.faltas(motor, local: 'ALM', hoje: hoje);
+    final faltas = kit.faltas(motor, local: localBase, hoje: hoje);
     mostrarModal<void>(
       context,
       titulo: 'Baixar o kit de ${a.codigo}',
-      subtitulo: '${kit.nome} · ${a.familia} · sai do Almoxarifado central',
+      subtitulo: '${kit.nome} · ${a.familia} · sai de ${nomeLocal(cad, localBase)}',
       conteudo: (ctx) {
         final t = Theme.of(ctx).textTheme;
         return Column(
@@ -203,7 +213,7 @@ class _CartaoAtendimento extends ConsumerWidget {
               const SizedBox(height: Espaco.m),
               const DicaSistema(texto: 'Nada será baixado até o item chegar. Peça a compra urgente em Compras ou transfira de outro local.'),
             ] else
-              const DicaSistema(texto: 'Confira os itens. Cada um sai do lote que vence primeiro; as urnas saem pela mais antiga.'),
+              const DicaSistema(texto: 'Confira os itens. Cada um sai do lote que vence primeiro; itens por série saem pelo mais antigo.'),
             const SizedBox(height: Espaco.g),
             for (final l in kit.linhas)
               Padding(
@@ -221,21 +231,24 @@ class _CartaoAtendimento extends ConsumerWidget {
                         style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
                       ),
                     ),
-                    SizedBox(
-                      width: 96,
-                      child: Text(Formato.moeda(l.quantidade * motor.custoMedio(l.item)), textAlign: TextAlign.right, style: t.bodySmall),
-                    ),
+                    if (verValores)
+                      SizedBox(
+                        width: 96,
+                        child: Text(Formato.moeda(l.quantidade * motor.custoMedio(l.item)), textAlign: TextAlign.right, style: t.bodySmall),
+                      ),
                   ],
                 ),
               ),
-            const Divider(),
-            Row(
-              children: [
-                Expanded(child: Text('Custo de material do serviço', style: t.titleMedium)),
-                Text(Formato.moeda(kit.custo(motor)), style: t.titleMedium),
-              ],
-            ),
-            Text('Valor do plano ${Formato.moeda(kit.precoVenda, casas: 0)} · material é ${Formato.porcento(1 - kit.margem(motor))} do valor', style: t.bodySmall),
+            if (verValores) ...[
+              const Divider(),
+              Row(
+                children: [
+                  Expanded(child: Text('Custo de material do serviço', style: t.titleMedium)),
+                  Text(Formato.moeda(kit.custo(motor)), style: t.titleMedium),
+                ],
+              ),
+              Text('Valor do plano ${Formato.moeda(kit.precoVenda, casas: 0)} · material é ${Formato.porcento(1 - kit.margem(motor))} do valor', style: t.bodySmall),
+            ],
           ],
         );
       },
@@ -257,7 +270,7 @@ class _CartaoAtendimento extends ConsumerWidget {
 
   String _lotes(MotorEstoque m, LinhaKit l, DateTime hoje) {
     try {
-      final r = m.escolherLotes(l.item, 'ALM', l.quantidade, hoje: hoje);
+      final r = m.escolherLotes(l.item, localBase, l.quantidade, hoje: hoje);
       return r.map((x) => x.lote).whereType<String>().join(', ');
     } on SaldoInsuficiente {
       return 'sem saldo';

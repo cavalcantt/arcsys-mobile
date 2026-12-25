@@ -29,7 +29,7 @@ final hojeProvider = Provider<DateTime>((ref) => DateTime.now());
 enum PermissaoSistema { verValores, verBI, aprovar, ajustarEstoque, editarParametros }
 
 const permissoesPadrao = <PermissaoSistema, Set<Cargo>>{
-  PermissaoSistema.verValores: {Cargo.diretoria, Cargo.gerente, Cargo.comprador, Cargo.administrador},
+  PermissaoSistema.verValores: {Cargo.diretoria, Cargo.gerente, Cargo.comprador, Cargo.analistaFinanceiro, Cargo.administrador},
   PermissaoSistema.verBI: {Cargo.diretoria, Cargo.gerente, Cargo.administrador},
   PermissaoSistema.aprovar: {Cargo.diretoria, Cargo.gerente, Cargo.administrador},
   PermissaoSistema.ajustarEstoque: {Cargo.diretoria, Cargo.gerente, Cargo.almoxarife, Cargo.administrador},

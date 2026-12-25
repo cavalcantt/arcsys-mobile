@@ -55,16 +55,22 @@ class PlacasCelular extends ConsumerWidget {
       ),
       titulo: '${p.codigo} · ${a?.rotulo ?? p.acao}',
       texto: [cad.local(p.local)?.nome ?? p.local, if (p.endereco != null) 'prateleira ${p.endereco}', if (!p.ativa) 'desativada'].join(' · '),
-      principal: nfcDisponivel ? 'Gravar a tag' : 'Testar a placa',
+      principal: p.ativa ? (nfcDisponivel ? 'Gravar a tag' : 'Testar a placa') : 'Ativar a placa',
       aoPrincipal: () {
         Navigator.pop(ctx);
+        if (!p.ativa) {
+          ref.read(placasProvider.notifier).alternar(p.codigo);
+          return;
+        }
         nfcDisponivel ? _gravar(context, link) : context.go('/i/${p.codigo}');
       },
-      secundario: p.ativa ? 'Desativar a placa' : 'Ativar a placa',
-      aoSecundario: () {
-        ref.read(placasProvider.notifier).alternar(p.codigo);
-        Navigator.pop(ctx);
-      },
+      secundario: p.ativa ? 'Desativar a placa' : 'Fechar',
+      aoSecundario: p.ativa
+          ? () {
+              ref.read(placasProvider.notifier).alternar(p.codigo);
+              Navigator.pop(ctx);
+            }
+          : null,
     ),
   );
 
@@ -101,7 +107,7 @@ class PlacasCelular extends ConsumerWidget {
         ),
         const SizedBox(height: 16),
         AcaoCelular(icone: Icons.nfc_rounded, rotulo: 'Testar uma placa', aoTocar: () => _testar(context)),
-        CabecaCelular(titulo: 'As placas', contagem: semUso.length),
+        CabecaCelular(titulo: 'As placas', contagem: placas.length),
         ListaLinhasCelular(
           vazio: 'Nenhuma placa cadastrada. Crie no computador, em Placas NFC e QR.',
           linhas: [

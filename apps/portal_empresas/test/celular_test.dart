@@ -50,7 +50,7 @@ void main() {
     await abrirNoCelular(tester);
     await tester.tap(find.byTooltip('Pergunte ao estoque'));
     await tester.pumpAndSettle();
-    expect(find.text('Pergunte ao estoque'), findsWidgets);
+    expect(find.text('Pocket AI · Estoque'), findsOneWidget);
     // tocar na sugestão preenche o campo; enviar traz a resposta
     await tester.tap(find.text('O que está faltando?'));
     await tester.pumpAndSettle();
@@ -243,9 +243,10 @@ void main() {
     // é por isso que eles saíram do "Mais"
     GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/estoque/movimentacoes');
     await tester.pumpAndSettle();
-    for (final r in ['Ler tag ou QR', 'Entrada', 'Saída', 'Transferência', 'Ajuste', 'Inventário']) {
+    for (final r in ['Ler tag ou QR', 'Entrada', 'Saída', 'Transferência', 'Inventário']) {
       expect(find.text(r), findsWidgets, reason: r);
     }
+    expect(find.text('Ajuste'), findsNothing, reason: 'operacional não ajusta estoque');
 
     // de volta ao início, o "Mais" abre com a validade e nada mais
     GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/estoque');
@@ -256,6 +257,50 @@ void main() {
     for (final r in ['Mapa do estoque', 'Baixa por serviço', 'Inventário', 'Relatórios', 'Ler placa ou código']) {
       expect(find.text(r), findsNothing, reason: r);
     }
+  });
+
+  testWidgets('operacional não vê valores em R\$ no painel nem no Pocket AI', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [organizacaoProvider.overrideWithValue(organizacaoAtual), hojeProvider.overrideWithValue(DateTime(2026, 11, 27, 15)), ...integracoes],
+        child: const PortalEmpresasApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Marcos Lima'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('R\$'), findsNothing, reason: 'painel do operador não deve mostrar valores em reais');
+
+    await tester.tap(find.byTooltip('Pergunte ao estoque'));
+    await tester.pumpAndSettle();
+    expect(find.text('Quanto vale o estoque?'), findsNothing, reason: 'sugestão de valor oculta para operacional');
+    expect(find.textContaining('R\$'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('rota /?demo=1 redireciona sem cair em Acesso negado', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [organizacaoProvider.overrideWithValue(organizacaoAtual), hojeProvider.overrideWithValue(DateTime(2026, 11, 27, 15)), ...integracoes],
+        child: const PortalEmpresasApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/?demo=1');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('não tem acesso'), findsNothing);
+    expect(find.text('Guilherme Cardassi'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('gestão: menu Mais alterna para visão Operação', (tester) async {

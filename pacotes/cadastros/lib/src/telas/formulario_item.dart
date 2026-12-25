@@ -62,7 +62,8 @@ Future<ItemCadastro?> abrirFormularioItem(
     preenchimentoRapido: editar != null
         ? null
         : () {
-            r.categoria ??= cad.categoriasAtivas.first;
+            r.categoria ??= cad.categoriasAtivas.firstOrNull;
+            if (r.categoria == null) return;
             if (r.descricao.text.isEmpty) r.descricao.text = '${r.categoria!.nome} novo';
             r.minimo.text = '5';
             r.maximo.text = '20';
@@ -84,7 +85,10 @@ Future<ItemCadastro?> abrirFormularioItem(
                   isExpanded: true,
                   initialValue: r.categoria,
                   decoration: const InputDecoration(labelText: 'Categoria'),
-                  items: [for (final c in cad.categoriasAtivas) DropdownMenuItem(value: c, child: Text('${c.prefixo} · ${c.nome}'))],
+                  items: [
+                    for (final c in cad.categoriasAtivas) DropdownMenuItem(value: c, child: Text('${c.prefixo} · ${c.nome}')),
+                    if (r.categoria != null && !r.categoria!.ativo) DropdownMenuItem(value: r.categoria, child: Text('${r.categoria!.prefixo} · ${r.categoria!.nome} (inativa)')),
+                  ],
                   onChanged: (v) => set(() => r.categoria = v),
                 ),
                 if (r.categoria?.descricao != null)
@@ -161,7 +165,10 @@ Future<ItemCadastro?> abrirFormularioItem(
                 isExpanded: true,
                 initialValue: cad.unidade(r.unidade) == null ? null : r.unidade,
                 decoration: const InputDecoration(labelText: 'Unidade de medida'),
-                items: [for (final u in cad.unidadesAtivas) DropdownMenuItem(value: u.sigla, child: Text(u.rotulo))],
+                items: [
+                  for (final u in cad.unidadesAtivas) DropdownMenuItem(value: u.sigla, child: Text(u.rotulo)),
+                  if (cad.unidade(r.unidade) != null && !cad.unidade(r.unidade)!.ativo) DropdownMenuItem(value: cad.unidade(r.unidade)!.sigla, child: Text('${cad.unidade(r.unidade)!.rotulo} (inativa)')),
+                ],
                 onChanged: (v) => set(() => r.unidade = v ?? r.unidade),
               ),
               const SizedBox(height: Espaco.g),
@@ -173,7 +180,7 @@ Future<ItemCadastro?> abrirFormularioItem(
                     subtitulo: switch (c) {
                       ControleItem.quantidade => 'Só a quantidade (papel, copos, limpeza)',
                       ControleItem.loteValidade => 'Lote e validade: sai primeiro o que vence antes',
-                      ControleItem.serie => 'Cada unidade tem número próprio (equipamentos, urnas)',
+                      ControleItem.serie => 'Cada unidade tem número próprio (equipamentos, ferramentas)',
                     },
                     marcada: r.controle == c,
                     onTap: () => set(() => r.controle = c),
@@ -189,25 +196,31 @@ Future<ItemCadastro?> abrirFormularioItem(
           builder: (ctx, set) => Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
+              Wrap(
+                spacing: Espaco.m,
+                runSpacing: Espaco.m,
                 children: [
-                  Expanded(
+                  SizedBox(
+                    width: 150,
                     child: TextField(
                       controller: r.minimo,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: InputDecoration(labelText: 'Estoque mínimo', suffixText: r.unidade),
                     ),
                   ),
-                  const SizedBox(width: Espaco.m),
-                  Expanded(
+                  SizedBox(
+                    width: 150,
                     child: TextField(
                       controller: r.maximo,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: InputDecoration(labelText: 'Estoque máximo', suffixText: r.unidade),
                     ),
                   ),
-                  const SizedBox(width: Espaco.m),
-                  Expanded(
+                  SizedBox(
+                    width: 160,
                     child: TextField(
                       controller: r.custo,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(labelText: 'Preço de referência', prefixText: 'R\$ '),
                     ),
                   ),
@@ -260,9 +273,10 @@ Future<ItemCadastro?> abrirFormularioItem(
             observacao: r.observacao.text.trim().isEmpty ? null : r.observacao.text.trim(),
           );
         } else {
-          salvo = editar.copyWith(
+          salvo = ItemCadastro(
+            codigo: editar.codigo,
             descricao: r.descricao.text,
-            categoria: r.categoria,
+            categoria: r.categoria ?? editar.categoria,
             unidade: r.unidade,
             controle: r.controle,
             custoReferencia: numero(r.custo.text) ?? editar.custoReferencia,
@@ -273,6 +287,8 @@ Future<ItemCadastro?> abrirFormularioItem(
             observacao: r.observacao.text.trim().isEmpty ? null : r.observacao.text.trim(),
             ativo: r.ativo,
             referencia: r.referencia.text.trim().isEmpty ? null : r.referencia.text.trim(),
+            familia: editar.familia,
+            forma: editar.forma,
           );
           n.atualizarItem(salvo!);
         }

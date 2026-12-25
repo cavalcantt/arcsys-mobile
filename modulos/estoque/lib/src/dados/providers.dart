@@ -109,7 +109,14 @@ class EstoqueAcoes {
     return r;
   }
 
+  void _exigirPermissao(PermissaoSistema p, String mensagem) {
+    final u = ref.read(usuarioProvider);
+    final perms = ref.read(permissoesSistemaProvider);
+    if (u != null && !podeFazer(u, p, perms)) throw StateError(mensagem);
+  }
+
   Movimento ajustar({required String item, required String local, required double diferenca, required String justificativa, String? lote}) {
+    _exigirPermissao(PermissaoSistema.ajustarEstoque, 'O seu cargo não pode ajustar o estoque.');
     final contado = _saldo(item, local) + diferenca;
     final r = _somar([_op().ajuste(item: item, local: local, diferenca: diferenca, justificativa: justificativa, lote: lote)]).first;
     _banco.ajustar(item: item, local: local, contado: contado, motivo: justificativa);
@@ -119,6 +126,7 @@ class EstoqueAcoes {
   /// Acerta a contagem repartindo a diferença pelos lotes (ver
   /// [OperacoesEstoque.ajusteDaContagem]).
   List<Movimento> ajustarContagem({required String item, required String local, required double diferenca, required String justificativa}) {
+    _exigirPermissao(PermissaoSistema.ajustarEstoque, 'O seu cargo não pode ajustar o estoque.');
     final contado = _saldo(item, local) + diferenca;
     final r = _somar(_op().ajusteDaContagem(item: item, local: local, diferenca: diferenca, justificativa: justificativa));
     _banco.ajustar(item: item, local: local, contado: contado, motivo: justificativa);
@@ -126,6 +134,7 @@ class EstoqueAcoes {
   }
 
   Movimento descartar({required String item, required String local, required String lote, required String motivo}) {
+    _exigirPermissao(PermissaoSistema.ajustarEstoque, 'O seu cargo não pode descartar materiais.');
     final r = _somar([_op().descarte(item: item, local: local, lote: lote, motivo: motivo)]).first;
     _banco.descartar(item: item, local: local, lote: lote, motivo: motivo);
     return r;
@@ -134,6 +143,7 @@ class EstoqueAcoes {
   /// Desfaz movimentos lançados há pouco: lança o contrário como ajuste, com
   /// o motivo. Nada se apaga.
   List<Movimento> desfazer(List<Movimento> ms, {String motivo = 'Desfeito logo depois de lançar'}) {
+    _exigirPermissao(PermissaoSistema.ajustarEstoque, 'O seu cargo não pode desfazer lançamentos.');
     final op = _op();
     final r = <Movimento>[];
     final alvo = <String, ({String item, String local, double dif})>{};
@@ -154,13 +164,16 @@ class EstoqueAcoes {
   }
 
   /// Conferência rápida (cega): a pessoa diz quanto contou e o sistema lança
-  /// o ajuste da diferença. Devolve a diferença (0 = bateu).
+  /// o ajuste repartido por lote. Devolve a diferença (0 = bateu).
   double conferir({required String item, required String local, required double contado, String motivo = 'Conferência na placa'}) {
+    _exigirPermissao(PermissaoSistema.ajustarEstoque, 'O seu cargo não pode ajustar o estoque.');
+    if (!contado.isFinite || contado < 0) throw ArgumentError('Informe uma quantidade contada válida.');
     final sistema = ref.read(motorProvider).saldoItem(item, local: local);
     final dif = contado - sistema;
     if (dif.abs() < 1e-9) return 0;
+    final ms = _op().ajusteDaContagem(item: item, local: local, diferenca: dif, justificativa: motivo);
+    _somar(ms);
     _banco.ajustar(item: item, local: local, contado: contado, motivo: motivo);
-    _somar([_op().ajuste(item: item, local: local, diferenca: dif, justificativa: motivo)]);
     final i = ref.read(cadastrosProvider).item(item);
     ref
         .read(notificacoesProvider.notifier)
@@ -277,7 +290,8 @@ class KitsNotifier extends Notifier<List<KitServico>> {
   void salvar(KitServico k) {
     if (k.nome.trim().isEmpty) throw ArgumentError('Dê um nome ao kit');
     if (k.linhas.isEmpty) throw ArgumentError('O kit precisa de pelo menos um item');
-    if (k.linhas.any((l) => l.quantidade <= 0)) throw ArgumentError('Toda quantidade precisa ser maior que zero');
+    if (!k.precoVenda.isFinite || k.precoVenda < 0) throw ArgumentError('O preço de venda não pode ser negativo');
+    if (k.linhas.any((l) => !l.quantidade.isFinite || l.quantidade <= 0)) throw ArgumentError('Toda quantidade precisa ser maior que zero');
     if (k.linhas.map((l) => l.item).toSet().length != k.linhas.length) throw ArgumentError('Há item repetido no kit');
     state = kit(k.codigo) == null ? [...state, k] : [for (final x in state) x.codigo == k.codigo ? k : x];
   }
@@ -319,6 +333,11 @@ class ConfiguracaoNotifier extends Notifier<ConfiguracaoEstoque> {
   void substituir(ConfiguracaoEstoque v) => state = v;
 
   void salvar(ConfiguracaoEstoque c) {
+    final u = ref.read(usuarioProvider);
+    final perms = ref.read(permissoesSistemaProvider);
+    if (u != null && !podeFazer(u, PermissaoSistema.editarParametros, perms)) {
+      throw StateError('O seu cargo não pode mudar os parâmetros do estoque.');
+    }
     if (c.servico.trim().isEmpty || c.kit.trim().isEmpty) throw ArgumentError('Os nomes não podem ficar em branco');
     if (c.diasAlertaValidade < 1 || c.diasSemGiro < 1) throw ArgumentError('Os prazos precisam ser de pelo menos 1 dia');
     state = c;
@@ -335,7 +354,9 @@ class AtendimentosNotifier extends Notifier<List<Atendimento>> {
   /// Baixa o kit do atendimento no almoxarifado e avisa o Financeiro do custo.
   void baixarKit(String codigo) {
     final at = state.firstWhere((a) => a.codigo == codigo);
-    final kit = ref.read(kitsProvider.notifier).kit(at.kit)!;
+    if (at.kitBaixado) throw StateError('O kit deste atendimento já foi baixado.');
+    final kit = ref.read(kitsProvider.notifier).kit(at.kit);
+    if (kit == null) throw StateError('Kit do atendimento não encontrado.');
     final ms = ref.read(acoesEstoqueProvider).baixar(kit: kit, atendimento: at, local: ref.read(configuracaoProvider).localPadrao);
     final motor = ref.read(motorProvider);
     final custo = ms.fold<double>(0, (s, m) => s + m.quantidade * motor.custoMedio(m.item));
@@ -371,11 +392,18 @@ class InventariosNotifier extends Notifier<List<ContagemInventario>> {
 
   /// Fecha a contagem e lança um ajuste para cada diferença.
   void finalizar(String codigo, {required String justificativa}) {
+    final u = ref.read(usuarioProvider);
+    final perms = ref.read(permissoesSistemaProvider);
+    if (u != null && !podeFazer(u, PermissaoSistema.ajustarEstoque, perms)) {
+      throw StateError('O seu cargo não pode finalizar o inventário.');
+    }
     final c = state.firstWhere((x) => x.codigo == codigo);
+    if (c.finalizada) throw StateError('Esta contagem já foi finalizada.');
+    if (justificativa.trim().length < 5) throw ArgumentError('Explique o motivo do ajuste (pelo menos 5 caracteres).');
     final motor = ref.read(motorProvider);
     for (final d in c.diferencas(motor)) {
       if (d.diferenca.abs() < 1e-9) continue;
-      ref.read(acoesEstoqueProvider).ajustarContagem(item: d.item, local: c.local, diferenca: d.diferenca, justificativa: '${c.codigo}: $justificativa');
+      ref.read(acoesEstoqueProvider).ajustarContagem(item: d.item, local: c.local, diferenca: d.diferenca, justificativa: '${c.codigo}: ${justificativa.trim()}');
     }
     state = [for (final x in state) x.codigo == codigo ? x.finalizar() : x];
   }

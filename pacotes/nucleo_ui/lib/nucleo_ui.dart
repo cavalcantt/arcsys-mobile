@@ -35,6 +35,7 @@ export 'src/componentes/modal.dart';
 export 'src/componentes/movimento.dart';
 export 'src/componentes/pasta_3d.dart';
 export 'src/componentes/pecas_celular.dart';
+export 'src/componentes/pecas_celular_destaque.dart';
 export 'src/componentes/referencias_ui.dart';
 export 'src/componentes/selecao.dart';
 export 'src/componentes/tabela.dart';

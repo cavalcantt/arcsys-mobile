@@ -38,12 +38,12 @@ class Placa {
   final DateTime? ultimaLeitura;
   final String? ultimoLeitor;
 
-  Placa copyWith({String? acao, String? local, String? endereco, bool limparEndereco = false, String? nome, bool? ativa, int? leituras, DateTime? ultimaLeitura, String? ultimoLeitor}) => Placa(
+  Placa copyWith({String? acao, String? local, String? endereco, bool limparEndereco = false, String? nome, bool limparNome = false, bool? ativa, int? leituras, DateTime? ultimaLeitura, String? ultimoLeitor}) => Placa(
     codigo: codigo,
     acao: acao ?? this.acao,
     local: local ?? this.local,
     endereco: limparEndereco ? null : (endereco ?? this.endereco),
-    nome: nome ?? this.nome,
+    nome: limparNome ? null : (nome ?? this.nome),
     ativa: ativa ?? this.ativa,
     criadaEm: criadaEm,
     leituras: leituras ?? this.leituras,
@@ -69,7 +69,7 @@ abstract final class RegrasPlaca {
 
   /// Tira o código de um link lido (https://.../i/EST-0001 → EST-0001).
   static String? codigoDoLink(String texto) {
-    final m = RegExp(r'/i/([A-Za-z0-9-]+)\/?$').firstMatch(texto.trim());
+    final m = RegExp(r'/i/([A-Za-z0-9-]+)/?(?:[?#].*)?$').firstMatch(texto.trim());
     return m?.group(1)?.toUpperCase();
   }
 
