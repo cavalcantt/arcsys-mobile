@@ -9,6 +9,7 @@ import '../dados/providers.dart';
 import '../dominio/motor.dart';
 import '../dominio/movimento.dart';
 import 'apoio.dart';
+import 'ficha_item.dart';
 import 'fila_estoquista.dart';
 import 'formularios.dart';
 import 'pedir_compra.dart';
@@ -40,6 +41,9 @@ class PainelOperacao extends ConsumerWidget {
         if (m.tipo == TipoMovimento.transferencia) m,
     ];
 
+    final temRepor = criticos.any((a) => a.tipo == TipoAlerta.semSaldo || a.tipo == TipoAlerta.abaixoMinimo);
+    final rotaCriticos = temRepor ? '/estoque/itens?filtro=repor' : '/estoque/validade';
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(Espaco.g, Espaco.p, Espaco.g, Espaco.gg),
       children: [
@@ -47,7 +51,10 @@ class PainelOperacao extends ConsumerWidget {
         Text(usuario?.primeiroNome ?? 'tudo certo', style: t.headlineSmall?.copyWith(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -.6)),
         const SizedBox(height: Espaco.g),
 
-        _Destaque(criticos: criticos.length),
+        _Destaque(
+          criticos: criticos.length,
+          aoTocar: criticos.isEmpty ? null : () => context.go(rotaCriticos),
+        ),
         const SizedBox(height: Espaco.g),
         // o que fazer agora: entregar, enviar, receber, contar (as regras da web)
         const FilaEstoquista(),
@@ -76,7 +83,7 @@ class PainelOperacao extends ConsumerWidget {
         ),
 
         const SizedBox(height: Espaco.gg),
-        _Titulo(texto: 'Avisos críticos', contagem: criticos.length, aoVer: criticos.isEmpty ? null : () => context.go('/estoque/itens')),
+        _Titulo(texto: 'Avisos críticos', contagem: criticos.length, aoVer: criticos.isEmpty ? null : () => context.go('/estoque/itens?filtro=repor')),
         const SizedBox(height: Espaco.m),
         if (criticos.isEmpty)
           Superficie(
@@ -107,7 +114,7 @@ class PainelOperacao extends ConsumerWidget {
           padding: const EdgeInsets.all(Espaco.g),
           child: transferencias.isEmpty
               ? Text('Nenhuma transferência ainda. Toque em "Transferir material" para mover algo de lugar.', style: t.bodyMedium)
-              : LinhaDoTempo(eventos: [for (final m in transferencias.take(6)) eventoDoMovimento(m, cad, motor)], agora: hoje, limite: 6),
+              : LinhaDoTempo(eventos: [for (final m in transferencias.take(6)) eventoDoMovimento(m, cad, motor, mostrarValor: false)], agora: hoje, limite: 6),
         ),
       ],
     );
@@ -116,16 +123,16 @@ class PainelOperacao extends ConsumerWidget {
 
 /// O cartão de cima: quantos avisos críticos esperam por você.
 class _Destaque extends StatelessWidget {
-  const _Destaque({required this.criticos});
+  const _Destaque({required this.criticos, this.aoTocar});
   final int criticos;
+  final VoidCallback? aoTocar;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final cor = Theme.of(context).colorScheme.primary;
     final tudoCerto = criticos == 0;
-    return Container(
-      padding: const EdgeInsets.all(Espaco.gg - 2),
+    return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(Raio.xg),
         gradient: LinearGradient(
@@ -135,56 +142,144 @@ class _Destaque extends StatelessWidget {
         ),
         boxShadow: Sombras.media,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(tudoCerto ? 'Nada crítico' : 'Avisos críticos', style: t.bodyMedium?.copyWith(color: Colors.white70)),
-          const SizedBox(height: Espaco.xs),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                tudoCerto ? 'tudo certo' : '$criticos',
-                style: t.headlineSmall?.copyWith(fontSize: tudoCerto ? 34 : 54, color: Colors.white, fontWeight: FontWeight.w800, height: 1),
-              ),
-              if (!tudoCerto) ...[
-                const SizedBox(width: Espaco.p),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text('materiais', style: t.bodyLarge?.copyWith(color: Colors.white70)),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Raio.xg),
+          onTap: aoTocar,
+          child: Padding(
+            padding: const EdgeInsets.all(Espaco.gg - 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(tudoCerto ? 'Nada crítico' : 'Avisos críticos', style: t.bodyMedium?.copyWith(color: Colors.white70)),
+                const SizedBox(height: Espaco.xs),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      tudoCerto ? 'tudo certo' : '$criticos',
+                      style: t.headlineSmall?.copyWith(fontSize: tudoCerto ? 34 : 54, color: Colors.white, fontWeight: FontWeight.w800, height: 1),
+                    ),
+                    if (!tudoCerto) ...[
+                      const SizedBox(width: Espaco.p),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text('materiais', style: t.bodyLarge?.copyWith(color: Colors.white70)),
+                      ),
+                    ],
+                  ],
                 ),
+                if (!tudoCerto) ...[
+                  const SizedBox(height: Espaco.p),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text('Toque para ver e solicitar reposição', style: t.bodySmall?.copyWith(color: Colors.white.withValues(alpha: .9), fontWeight: FontWeight.w600)),
+                      ),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.arrow_forward_rounded, size: 15, color: Colors.white),
+                    ],
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-/// Um aviso crítico com a ação que resolve.
+/// Um aviso crítico: largura total, abre modal confortável ao tocar.
 class _Aviso extends StatelessWidget {
   const _Aviso({required this.alerta, required this.item, required this.ref});
   final AlertaEstoque alerta;
   final ItemCadastro? item;
   final WidgetRef ref;
 
+  Future<void> _abrirModal(BuildContext context) async {
+    final cor = corAlerta(alerta.tipo);
+    final vencimento = alerta.tipo == TipoAlerta.vencido || alerta.tipo == TipoAlerta.vencendo;
+    final motor = ref.read(motorProvider);
+    final hoje = ref.read(hojeProvider);
+    final saldo = motor.disponivelItem(alerta.item, hoje: hoje);
+    final unidade = item?.unidade ?? '';
+
+    final escolha = await mostrarCartaoAcao<String>(
+      context,
+      construir: (ctx) {
+        final t = Theme.of(ctx).textTheme;
+        return ConteudoCartaoAcao(
+          ilustracao: BolhaCelular(icone: vencimento ? Icons.schedule_rounded : Icons.inventory_2_outlined, cor: cor, tamanho: 60),
+          titulo: item?.rotulo ?? alerta.item,
+          texto: alerta.explicacao,
+          miolo: Container(
+            padding: const EdgeInsets.all(Espaco.m),
+            decoration: BoxDecoration(color: Cores.fundo, borderRadius: BorderRadius.circular(Raio.m)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ChipCelular(texto: alerta.tipo.rotulo, cor: cor),
+                const SizedBox(height: Espaco.p),
+                Text('Saldo disponível: ${Formato.quantidade(saldo)} $unidade', style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+                if (item != null) Text('Mínimo: ${Formato.quantidade(item!.minimo)} $unidade', style: t.bodySmall),
+              ],
+            ),
+          ),
+          principal: vencimento ? 'Ver validade e lotes' : 'Solicitar para compras',
+          aoPrincipal: () => Navigator.pop(ctx, 'acao'),
+          secundario: 'Ver material',
+          aoSecundario: () => Navigator.pop(ctx, 'material'),
+        );
+      },
+    );
+    if (!context.mounted) return;
+    if (escolha == 'acao') {
+      if (vencimento) {
+        context.go('/estoque/validade');
+      } else {
+        await abrirPedidoDeCompra(context, ref, item: alerta.item);
+      }
+    } else if (escolha == 'material') {
+      await abrirFichaItem(context, ref, alerta.item);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cor = corAlerta(alerta.tipo);
     final vencimento = alerta.tipo == TipoAlerta.vencido || alerta.tipo == TipoAlerta.vencendo;
-    return CartaoItem(
-      inicio: vencimento ? Icon(Icons.schedule_rounded, color: cor, size: 28) : (item == null ? Icon(Icons.inventory_2_outlined, color: cor, size: 28) : IconeCategoria(item!.categoria, cor: cor)),
-      titulo: item?.rotulo ?? alerta.item,
-      subtitulo: alerta.explicacao,
-      alerta: (texto: alerta.tipo.rotulo, cor: cor),
-      explicacaoAlerta: alerta.explicacao,
-      direita: vencimento
-          ? OutlinedButton(onPressed: () => context.go('/estoque/validade'), child: const Text('Ver lotes'))
-          : FilledButton.tonal(
-              onPressed: () => abrirPedidoDeCompra(context, ref, item: alerta.item),
-              child: const Text('Pedir'),
-            ),
+    return CartaoCelular(
+      aoTocar: () => _abrirModal(context),
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              BolhaCelular(icone: vencimento ? Icons.schedule_rounded : (item?.categoria.icone ?? Icons.inventory_2_outlined), cor: cor, tamanho: 36),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ChipCelular(texto: alerta.tipo.rotulo, cor: cor),
+                ),
+              ),
+              const Icon(Icons.chevron_right_rounded, size: 20, color: Cores.textoFraco),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(item?.rotulo ?? alerta.item, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, height: 1.25)),
+          const SizedBox(height: 4),
+          Text(alerta.explicacao, style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.35)),
+          const SizedBox(height: 10),
+          Text(
+            vencimento ? 'Toque para ver validade e lotes' : 'Toque para solicitar para compras',
+            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: cor),
+          ),
+        ],
+      ),
     );
   }
 }

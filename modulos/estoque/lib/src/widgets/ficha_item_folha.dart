@@ -8,9 +8,10 @@ import '../dados/providers.dart';
 import '../dominio/motor.dart';
 import 'apoio.dart';
 import 'formularios.dart';
+import 'pedir_compra.dart';
 
 /// O que fazer depois de fechar a folha do material.
-enum AcaoFicha { entrada, saida, transferencia }
+enum AcaoFicha { entrada, saida, transferencia, pedirCompra }
 
 /// Ficha do material no celular: sobe de baixo, mostra o essencial — saldo,
 /// onde está e os lotes com validade — e deixa a ação à mão. O detalhe
@@ -29,6 +30,8 @@ Future<void> abrirFichaItemEmFolha(BuildContext context, WidgetRef ref, String c
       await abrirSaida(context, ref, item: codigo);
     case AcaoFicha.transferencia:
       await abrirTransferencia(context, ref, item: codigo);
+    case AcaoFicha.pedirCompra:
+      await abrirPedidoDeCompra(context, ref, item: codigo);
   }
 }
 
@@ -133,7 +136,17 @@ class _Conteudo extends ConsumerWidget {
             if (lotes.length > 4) Text('e mais ${lotes.length - 4} lotes.', style: t.bodySmall),
           ],
 
-          const SizedBox(height: Espaco.g),
+          if (falta) ...[
+            const SizedBox(height: Espaco.g),
+            FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(Medidas.botao)),
+              onPressed: () => Navigator.pop(context, AcaoFicha.pedirCompra),
+              icon: const Icon(Icons.shopping_cart_outlined, size: 18),
+              label: const Text('Pedir para compras'),
+            ),
+            const SizedBox(height: Espaco.p),
+          ] else
+            const SizedBox(height: Espaco.g),
           OutlinedButton.icon(
             style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(Medidas.botao)),
             onPressed: () => Navigator.pop(context, AcaoFicha.transferencia),

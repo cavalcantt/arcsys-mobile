@@ -48,8 +48,9 @@ class PainelCelular extends ConsumerWidget {
         if (a.tipo != TipoAlerta.parado && a.tipo != TipoAlerta.acimaMaximo) a,
     ];
     final semana = motor.movimentacaoDiaria(hoje: agora, dias: 7);
-    final doDia = semana.last;
     final saldo7 = semana.fold(0.0, (s, d) => s + d.entradas - d.saidas);
+    final unidEntrou = motor.movimentos.where((m) => m.quando.year == agora.year && m.quando.month == agora.month && m.quando.day == agora.day && m.tipo == TipoMovimento.entrada).fold(0.0, (s, m) => s + m.quantidade.abs());
+    final unidSaiu = motor.movimentos.where((m) => m.quando.year == agora.year && m.quando.month == agora.month && m.quando.day == agora.day && m.tipo.consome).fold(0.0, (s, m) => s + m.quantidade.abs());
     final nome = (u?.nome ?? '').split(' ').first;
     final esperando = [
       for (final r in ref.watch(requisicoesEstoqueProvider))
@@ -102,7 +103,7 @@ class PainelCelular extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(
-                child: _Mini(icone: Icons.trending_down_rounded, cor: repor > 0 ? Cores.alerta : Cores.sucesso, valor: '$repor', rotulo: 'Para repor', aoTocar: () => context.go('/estoque/itens')),
+                child: _Mini(icone: Icons.trending_down_rounded, cor: repor > 0 ? Cores.alerta : Cores.sucesso, valor: '$repor', rotulo: 'Para repor', aoTocar: () => context.go('/estoque/itens?filtro=repor')),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -118,24 +119,14 @@ class PainelCelular extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 12),
-        // o dia em dinheiro: é o número que a gestão pede primeiro
+        // o dia em quantidades: valores ficam no cartão de estoque acima
         IntrinsicHeight(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: _Mini(
-                  icone: Icons.south_west_rounded,
-                  cor: Cores.sucesso,
-                  valor: Formato.moedaCurta(doDia.entradas),
-                  rotulo: 'Entrou hoje',
-                  aoTocar: () => context.go('/estoque/movimentacoes'),
-                ),
-              ),
+              Expanded(child: _Mini(icone: Icons.south_west_rounded, cor: Cores.sucesso, valor: Formato.quantidade(unidEntrou), rotulo: 'Entrou hoje', aoTocar: () => context.go('/estoque/movimentacoes'))),
               const SizedBox(width: 12),
-              Expanded(
-                child: _Mini(icone: Icons.north_east_rounded, cor: cor, valor: Formato.moedaCurta(doDia.saidas), rotulo: 'Saiu hoje', aoTocar: () => context.go('/estoque/movimentacoes')),
-              ),
+              Expanded(child: _Mini(icone: Icons.north_east_rounded, cor: cor, valor: Formato.quantidade(unidSaiu), rotulo: 'Saiu hoje', aoTocar: () => context.go('/estoque/movimentacoes'))),
             ],
           ),
         ),

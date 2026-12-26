@@ -1,6 +1,7 @@
 import 'package:cadastros/cadastros.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
@@ -46,16 +47,37 @@ class ItensSaldosTela extends ConsumerStatefulWidget {
 class _ItensSaldosTelaState extends ConsumerState<ItensSaldosTela> {
   String _busca = '';
   int _rapido = 0;
+  bool _filtroAplicado = false;
   String _ordem = 'Maior saldo';
 
   static const _ordens = ['Maior saldo', 'Menor saldo', 'Acaba antes', 'Mais saídas (30 dias)', 'Mais entradas (30 dias)', 'Maior valor', 'Código', 'Descrição'];
   Map<String, Set<String>> _sel = const {};
 
+  int _filtroDaUrl(BuildContext context) {
+    String? param;
+    try {
+      param = GoRouterState.of(context).uri.queryParameters['filtro'];
+    } catch (_) {
+      param = null;
+    }
+    return switch (param) {
+      'repor' => 1,
+      'validade' => 2,
+      'parados' => 3,
+      _ => 0,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
+    final filtroUrl = _filtroDaUrl(context);
+    if (!_filtroAplicado) {
+      _rapido = filtroUrl;
+      _filtroAplicado = true;
+    }
     // celular: busca, quatro filtros e a lista enxuta; a grade e as
     // colunas ficam no computador
-    if (MediaQuery.sizeOf(context).shortestSide < Quebra.celular) return const PainelMateriais();
+    if (MediaQuery.sizeOf(context).shortestSide < Quebra.celular) return PainelMateriais(filtroInicial: filtroUrl);
     final cad = ref.watch(cadastrosProvider);
     final motor = ref.watch(motorProvider);
     final hoje = ref.watch(hojeProvider);

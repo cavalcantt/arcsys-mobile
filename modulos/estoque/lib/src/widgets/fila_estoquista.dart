@@ -10,6 +10,7 @@ import '../dados/requisicoes.dart';
 import '../dominio/configuracao.dart';
 import '../dominio/motor.dart';
 import '../dominio/requisicao.dart';
+import 'ficha_item.dart';
 import 'formularios.dart';
 import 'pedir_compra.dart';
 import 'requisicao_acoes.dart';
@@ -37,12 +38,25 @@ class ContagemDoDiaNotifier extends Notifier<({String dia, List<String> feitos})
 
 enum _Grupo { entregar, enviar, receber, contar, gestor }
 
-typedef _Tarefa = ({String chave, _Grupo grupo, double peso, IconData icone, Color cor, String etiqueta, String titulo, String texto, String? botao, VoidCallback? acao});
+typedef _Tarefa = ({
+  String chave,
+  _Grupo grupo,
+  double peso,
+  IconData icone,
+  Color cor,
+  String etiqueta,
+  String titulo,
+  String texto,
+  String? localNome,
+  String? itemCodigo,
+  String? detalheExtra,
+  String? botao,
+  VoidCallback? acao,
+});
 
 /// A fila do estoquista no celular: tudo o que ele precisa fazer agora, do
-/// mais urgente para o menos, cada cartão com a ação ali mesmo. As mesmas
-/// regras da web: entregar no balcão, separar e enviar, receber contando sem
-/// ver o enviado, a contagem rotativa do dia, lotes vencendo e kits sem baixa.
+/// mais urgente para o menos. Cada cartão tem largura total e abre uma modal
+/// confortável ao tocar para ver os detalhes e executar a operação.
 class FilaEstoquista extends ConsumerStatefulWidget {
   const FilaEstoquista({super.key});
 
@@ -79,6 +93,9 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
             etiqueta: r.canal == CanalPedido.balcao ? 'Esperando no balcão' : 'Para entregar',
             titulo: '${r.solicitante} · ${r.codigo}',
             texto: resumoItens(cad, r.itens) + (r.motivo == null ? '' : ' · pegou de novo: ${r.motivo}'),
+            localNome: nomeLocal(r.origem),
+            itemCodigo: r.itens.length == 1 ? r.itens.first.item : null,
+            detalheExtra: r.canal == CanalPedido.balcao ? 'Solicitante aguardando no balcão.' : 'Requisição aberta para retirada.',
             botao: 'Entregar',
             acao: () => abrirBaixaRequisicao(context, ref, r),
           )
@@ -92,7 +109,10 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
             etiqueta: r.kit == null ? 'Separar e enviar' : 'Kit ${r.kit}',
             titulo: '${nomeLocal(r.destino)} pediu · ${r.codigo}',
             texto: resumoItens(cad, r.itens),
-            botao: 'Separar',
+            localNome: '${nomeLocal(r.origem)} → ${nomeLocal(r.destino)}',
+            itemCodigo: r.itens.length == 1 ? r.itens.first.item : null,
+            detalheExtra: r.motivo,
+            botao: 'Separar e enviar',
             acao: () => abrirBaixaRequisicao(context, ref, r),
           )
         else if (r.situacao == SituacaoRequisicao.emCaminho)
@@ -105,6 +125,9 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
             etiqueta: 'Chegando',
             titulo: '${nomeLocal(r.origem)} → ${nomeLocal(r.destino)} · ${r.codigo}',
             texto: '${resumoItens(cad, r.itens)} · conte sem ver o enviado',
+            localNome: nomeLocal(r.destino),
+            itemCodigo: r.itens.length == 1 ? r.itens.first.item : null,
+            detalheExtra: 'Conferência cega na chegada: conte o físico antes de confirmar.',
             botao: 'Receber',
             acao: () => abrirRecebimentoRequisicao(context, ref, r),
           )
@@ -118,6 +141,9 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
             etiqueta: 'Esperando o gestor',
             titulo: '${r.solicitante} · ${r.codigo}',
             texto: '${resumoItens(cad, r.itens)} · item crítico: o gestor aprova antes',
+            localNome: nomeLocal(r.origem),
+            itemCodigo: r.itens.length == 1 ? r.itens.first.item : null,
+            detalheExtra: 'Aguardando liberação de quem aprova requisições.',
             botao: null,
             acao: null,
           ),
@@ -140,7 +166,10 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
             etiqueta: 'Contagem do dia',
             titulo: cad.item(c)?.rotulo ?? c,
             texto: 'Conte o que tem no ${nomeLocal(local)}. Leva poucos segundos.',
-            botao: 'Contar',
+            localNome: nomeLocal(local),
+            itemCodigo: c,
+            detalheExtra: 'Contagem cega: informe exatamente a quantidade encontrada na prateleira.',
+            botao: 'Contar agora',
             acao: () => _contar(c, local),
           ),
       // lotes que vencem primeiro saem primeiro (FEFO); vencido é separado
@@ -154,7 +183,10 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
           etiqueta: a.tipo == TipoAlerta.vencido ? 'Vencido: separar' : 'Vence logo: usar primeiro',
           titulo: cad.item(a.item)?.rotulo ?? a.item,
           texto: a.explicacao,
-          botao: 'Resolver',
+          localNome: a.local == null ? null : nomeLocal(a.local),
+          itemCodigo: a.item,
+          detalheExtra: a.lote == null ? null : 'Lote ${a.lote}',
+          botao: 'Ver validade e lotes',
           acao: () => context.go('/estoque/validade'),
         ),
       for (final at in atendimentos.where((a) => !a.kitBaixado && a.etapa.index < 3))
@@ -167,6 +199,9 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
           etiqueta: '${config.kit} sem baixa',
           titulo: '${at.codigo} · ${at.familia}',
           texto: '${config.servico} aberto em ${Formato.dataHora(at.abertura)}: o kit ainda não saiu do estoque.',
+          localNome: null,
+          itemCodigo: null,
+          detalheExtra: '${config.servico} em aberto aguardando baixa do ${config.kit.toLowerCase()}.',
           botao: 'Baixar kit',
           acao: () => context.go('/estoque/atendimentos'),
         ),
@@ -213,6 +248,8 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
           height: 40,
           child: ListView(
             scrollDirection: Axis.horizontal,
+            clipBehavior: Clip.none,
+            padding: EdgeInsets.zero,
             children: [
               for (final (g, rotulo) in [(null, 'Tudo'), (_Grupo.entregar, 'Entregar'), (_Grupo.enviar, 'Enviar'), (_Grupo.receber, 'Receber'), (_Grupo.contar, 'Contar')])
                 Padding(
@@ -237,26 +274,34 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: CartaoCelular(
-              aoTocar: t.acao,
+              aoTocar: () => _abrirModalTarefa(t, cad),
               padding: const EdgeInsets.all(16),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  BolhaCelular(icone: t.icone, cor: t.cor),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        ChipCelular(texto: t.etiqueta, cor: t.cor),
-                        const SizedBox(height: 6),
-                        Text(t.titulo, style: const TextStyle(fontWeight: FontWeight.w700)),
-                        Text(t.texto, style: Theme.of(context).textTheme.bodySmall),
-                      ],
-                    ),
+                  Row(
+                    children: [
+                      BolhaCelular(icone: t.icone, cor: t.cor, tamanho: 36),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: ChipCelular(texto: t.etiqueta, cor: t.cor),
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, size: 20, color: Cores.textoFraco),
+                    ],
                   ),
+                  const SizedBox(height: 10),
+                  Text(t.titulo, style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, height: 1.25)),
+                  const SizedBox(height: 4),
+                  Text(t.texto, style: Theme.of(context).textTheme.bodySmall?.copyWith(height: 1.35)),
                   if (t.botao != null) ...[
-                    const SizedBox(width: 8),
-                    t.peso < 1 ? FilledButton(onPressed: t.acao, child: Text(t.botao!)) : FilledButton.tonal(onPressed: t.acao, child: Text(t.botao!)),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Toque para ${t.botao!.toLowerCase()}',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: t.cor),
+                    ),
                   ],
                 ],
               ),
@@ -264,6 +309,54 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
           ),
       ],
     );
+  }
+
+  /// Abre os detalhes da tarefa em modal confortável e executa a ação escolhida.
+  Future<void> _abrirModalTarefa(_Tarefa t, Cadastros cad) async {
+    final item = t.itemCodigo == null ? null : cad.item(t.itemCodigo!);
+    final escolha = await mostrarCartaoAcao<String>(
+      context,
+      construir: (ctx) {
+        final tt = Theme.of(ctx).textTheme;
+        return ConteudoCartaoAcao(
+          ilustracao: BolhaCelular(icone: t.icone, cor: t.cor, tamanho: 60),
+          titulo: t.titulo,
+          texto: t.texto,
+          miolo: Container(
+            padding: const EdgeInsets.all(Espaco.m),
+            decoration: BoxDecoration(color: Cores.fundo, borderRadius: BorderRadius.circular(Raio.m)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ChipCelular(texto: t.etiqueta, cor: t.cor),
+                if (t.localNome != null && t.localNome!.isNotEmpty) ...[
+                  const SizedBox(height: Espaco.p),
+                  Text('Local: ${t.localNome}', style: tt.bodySmall?.copyWith(fontWeight: FontWeight.w600, color: Cores.texto)),
+                ],
+                if (item != null) ...[
+                  const SizedBox(height: Espaco.xs),
+                  Text('Nº ${item.codigo} · ${item.categoria.nome}', style: tt.bodySmall),
+                ],
+                if (t.detalheExtra != null && t.detalheExtra!.isNotEmpty) ...[
+                  const SizedBox(height: Espaco.p),
+                  Text(t.detalheExtra!, style: tt.bodySmall),
+                ],
+              ],
+            ),
+          ),
+          principal: t.botao ?? 'Fechar',
+          aoPrincipal: () => Navigator.pop(ctx, t.acao != null ? 'acao' : 'fechar'),
+          secundario: t.itemCodigo != null ? 'Ver material' : (t.botao != null ? 'Agora não' : null),
+          aoSecundario: t.itemCodigo != null ? () => Navigator.pop(ctx, 'material') : null,
+        );
+      },
+    );
+    if (!mounted) return;
+    if (escolha == 'acao') {
+      t.acao?.call();
+    } else if (escolha == 'material' && t.itemCodigo != null) {
+      await abrirFichaItem(context, ref, t.itemCodigo!);
+    }
   }
 
   /// Contagem cega de um item: quem conta não vê o saldo.

@@ -11,10 +11,11 @@ import 'apoio.dart';
 import 'formularios.dart';
 import 'pedir_compra.dart';
 
-/// Lançamentos no celular: o que entrou e saiu hoje em cima, as operações do
-/// dia em cartões grandes no meio (ler a etiqueta, entrada, saída,
-/// transferência, ajuste e inventário), o pedido para compras logo abaixo e o
-/// histórico recente no fim. Nada de filtro avançado: isso é no computador.
+/// Lançamentos no celular: o que entrou e saiu hoje em quantidades em cima,
+/// as operações do dia em cartões grandes no meio (ler a etiqueta, entrada,
+/// saída, transferência, ajuste e inventário), o pedido para compras logo
+/// abaixo e o histórico recente no fim. Nada de filtro avançado: isso é no
+/// computador.
 class PainelLancamentos extends ConsumerStatefulWidget {
   const PainelLancamentos({super.key});
 
@@ -24,6 +25,17 @@ class PainelLancamentos extends ConsumerStatefulWidget {
 
 class _PainelLancamentosState extends ConsumerState<PainelLancamentos> {
   TipoMovimento? _tipo;
+  final _chaveHistorico = GlobalKey();
+
+  void _filtrarERolar(TipoMovimento tipo) {
+    setState(() => _tipo = _tipo == tipo ? null : tipo);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _chaveHistorico.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,16 +43,15 @@ class _PainelLancamentosState extends ConsumerState<PainelLancamentos> {
     final cad = ref.watch(cadastrosProvider);
     final motor = ref.watch(motorProvider);
     final hoje = ref.watch(hojeProvider);
-    final veValores = podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider));
 
     final doDia = [
       for (final m in motor.movimentos)
         if (m.quando.year == hoje.year && m.quando.month == hoje.month && m.quando.day == hoje.day) m,
     ];
-    final qtdEntrou = doDia.where((m) => m.tipo == TipoMovimento.entrada).length;
-    final qtdSaiu = doDia.where((m) => m.tipo.consome).length;
-    final entrou = doDia.where((m) => m.tipo == TipoMovimento.entrada).fold(0.0, (s, m) => s + m.quantidade * (m.custoUnitario ?? motor.custoMedio(m.item)));
-    final saiu = doDia.where((m) => m.tipo.consome).fold(0.0, (s, m) => s + m.quantidade * motor.custoMedio(m.item));
+    final entradasDia = doDia.where((m) => m.tipo == TipoMovimento.entrada).toList();
+    final saidasDia = doDia.where((m) => m.tipo.consome).toList();
+    final unidEntrou = entradasDia.fold(0.0, (s, m) => s + m.quantidade.abs());
+    final unidSaiu = saidasDia.fold(0.0, (s, m) => s + m.quantidade.abs());
 
     final recentes = motor.movimentos.toList()..sort((a, b) => b.quando.compareTo(a.quando));
     final lista = _tipo == null
@@ -57,20 +68,33 @@ class _PainelLancamentosState extends ConsumerState<PainelLancamentos> {
         Text('O que você registra fica no histórico, com seu nome', style: t.bodySmall),
         const SizedBox(height: Espaco.g),
 
-        // o dia em dinheiro (ou quantidade para quem não vê valores)
+        // o dia em quantidades: operacional não mostra valores em reais
         IntrinsicHeight(
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(
-                child: veValores
-                    ? _Numero(icone: Icons.south_west_rounded, cor: Cores.sucesso, rotulo: 'Entrou hoje', valor: Formato.moedaCurta(entrou))
-                    : _Numero(icone: Icons.south_west_rounded, cor: Cores.sucesso, rotulo: 'Entradas hoje', valor: '$qtdEntrou'),
+                child: _Numero(
+                  icone: Icons.south_west_rounded,
+                  cor: Cores.sucesso,
+                  rotulo: 'Entrou hoje',
+                  valor: Formato.quantidade(unidEntrou),
+                  detalhe: Formato.plural(entradasDia.length, 'lançamento', 'lançamentos'),
+                  ativo: _tipo == TipoMovimento.entrada,
+                  aoTocar: () => _filtrarERolar(TipoMovimento.entrada),
+                ),
               ),
               const SizedBox(width: Espaco.m),
               Expanded(
-                child: veValores
-                    ? _Numero(icone: Icons.north_east_rounded, cor: Cores.inclusao, rotulo: 'Saiu hoje', valor: Formato.moedaCurta(saiu))
-                    : _Numero(icone: Icons.north_east_rounded, cor: Cores.inclusao, rotulo: 'Saídas hoje', valor: '$qtdSaiu'),
+                child: _Numero(
+                  icone: Icons.north_east_rounded,
+                  cor: Cores.inclusao,
+                  rotulo: 'Saiu hoje',
+                  valor: Formato.quantidade(unidSaiu),
+                  detalhe: Formato.plural(saidasDia.length, 'lançamento', 'lançamentos'),
+                  ativo: _tipo == TipoMovimento.saida,
+                  aoTocar: () => _filtrarERolar(TipoMovimento.saida),
+                ),
               ),
             ],
           ),
@@ -117,7 +141,7 @@ class _PainelLancamentosState extends ConsumerState<PainelLancamentos> {
         ),
 
         const SizedBox(height: Espaco.gg),
-        Text('Últimos lançamentos', style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+        Text('Últimos lançamentos', key: _chaveHistorico, style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
         const SizedBox(height: Espaco.m),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -139,8 +163,7 @@ class _PainelLancamentosState extends ConsumerState<PainelLancamentos> {
               ? const Text('Nada lançado ainda.')
               : LinhaDoTempo(
                   eventos: [
-                    for (final m in lista.take(10))
-                      eventoDoMovimento(m, cad, motor, mostrarValor: podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider))),
+                    for (final m in lista.take(10)) eventoDoMovimento(m, cad, motor, mostrarValor: false),
                   ],
                   agora: hoje,
                   limite: 10,
@@ -151,31 +174,42 @@ class _PainelLancamentosState extends ConsumerState<PainelLancamentos> {
   }
 }
 
-/// Um número do dia, em cartão.
+/// Um número do dia, em cartão clicável para filtrar o histórico.
 class _Numero extends StatelessWidget {
-  const _Numero({required this.icone, required this.cor, required this.rotulo, required this.valor});
+  const _Numero({required this.icone, required this.cor, required this.rotulo, required this.valor, this.detalhe, this.ativo = false, this.aoTocar});
   final IconData icone;
   final Color cor;
   final String rotulo;
   final String valor;
+  final String? detalhe;
+  final bool ativo;
+  final VoidCallback? aoTocar;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     return Superficie(
+      onTap: aoTocar,
       padding: const EdgeInsets.all(Espaco.m),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(color: cor.withValues(alpha: .12), shape: BoxShape.circle),
-            child: Icon(icone, size: 17, color: cor),
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(color: cor.withValues(alpha: ativo ? .22 : .12), shape: BoxShape.circle),
+                child: Icon(icone, size: 17, color: cor),
+              ),
+              const Spacer(),
+              Icon(ativo ? Icons.filter_alt_rounded : Icons.arrow_outward_rounded, size: 17, color: ativo ? cor : Cores.textoFraco),
+            ],
           ),
           const SizedBox(height: Espaco.p),
           Text(rotulo, style: t.bodySmall),
           Text(valor, style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          if (detalhe != null) Text(detalhe!, style: t.bodySmall?.copyWith(color: ativo ? cor : Cores.textoFraco, fontWeight: ativo ? FontWeight.w600 : null)),
         ],
       ),
     );

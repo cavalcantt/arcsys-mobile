@@ -343,4 +343,63 @@ void main() {
       expect(tester.takeException(), isNull, reason: rota);
     }
   });
+
+  testWidgets('gestão em visão Operação não vê R\$ em Materiais nem Lançamentos e pode pedir reposição', (tester) async {
+    await abrirNoCelular(tester);
+    await tester.tap(find.text('Mais'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Operação'));
+    await tester.pumpAndSettle();
+
+    // Materiais: sem R$ e card Para repor abre modal com solicitação de compra
+    await tester.tap(find.text('Materiais'));
+    await tester.pumpAndSettle();
+    expect(find.text('Em estoque'), findsOneWidget);
+    expect(find.text('Para repor'), findsOneWidget);
+    expect(find.textContaining('R\$'), findsNothing, reason: 'Materiais no operacional deve mostrar quantidades');
+    await tester.tap(find.text('Para repor'));
+    await tester.pumpAndSettle();
+    expect(find.text('Itens para repor'), findsOneWidget);
+    expect(find.text('Solicitar compra'), findsOneWidget);
+    await tester.tap(find.text('Ver lista filtrada'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    // Lançamentos: sem R$ e cards filtram o histórico
+    await tester.tap(find.text('Lançar'));
+    await tester.pumpAndSettle();
+    expect(find.text('Entrou hoje'), findsOneWidget);
+    expect(find.text('Saiu hoje'), findsOneWidget);
+    expect(find.textContaining('R\$'), findsNothing, reason: 'Lançamentos no operacional deve mostrar quantidades');
+    await tester.tap(find.text('Entrou hoje'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('Saiu hoje'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('operação: tocar em card da fila abre modal confortável sem overflow', (tester) async {
+    await abrirNoCelular(tester);
+    await tester.tap(find.text('Mais'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Operação'));
+    await tester.pumpAndSettle();
+
+    final cardContagem = find.text('Contagem do dia');
+    if (cardContagem.evaluate().isNotEmpty) {
+      await tester.ensureVisible(cardContagem.first);
+      await tester.pumpAndSettle();
+      await tester.tap(cardContagem.first);
+      await tester.pumpAndSettle();
+      expect(find.text('Contar agora'), findsOneWidget);
+      expect(find.text('Ver material'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Ver material'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    } else {
+      expect(tester.takeException(), isNull);
+    }
+  });
 }

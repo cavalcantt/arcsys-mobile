@@ -10,10 +10,12 @@ import 'apoio.dart';
 import 'ficha_item.dart';
 import 'pedir_compra.dart';
 
-/// Materiais no celular: o valor guardado em cima, a busca, quatro filtros e
-/// a lista enxuta. O detalhe de cada material abre em folha.
+/// Materiais no celular: resumo em quantidades em cima (sem valores em reais),
+/// busca, quatro filtros e a lista enxuta. O detalhe de cada material abre em
+/// folha.
 class PainelMateriais extends ConsumerStatefulWidget {
-  const PainelMateriais({super.key});
+  const PainelMateriais({super.key, this.filtroInicial = 0});
+  final int filtroInicial;
 
   @override
   ConsumerState<PainelMateriais> createState() => _PainelMateriaisState();
@@ -21,7 +23,85 @@ class PainelMateriais extends ConsumerStatefulWidget {
 
 class _PainelMateriaisState extends ConsumerState<PainelMateriais> {
   String _busca = '';
-  int _filtro = 0;
+  late int _filtro;
+
+  @override
+  void initState() {
+    super.initState();
+    _filtro = widget.filtroInicial;
+  }
+
+  @override
+  void didUpdateWidget(covariant PainelMateriais oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.filtroInicial != widget.filtroInicial) {
+      _filtro = widget.filtroInicial;
+    }
+  }
+
+  Future<void> _abrirModalReposicao(List<ItemCadastro> itensRepor, MotorEstoque motor, DateTime hoje) async {
+    final escolhido = await mostrarCartaoAcao<String>(
+      context,
+      construir: (ctx) {
+        final t = Theme.of(ctx).textTheme;
+        return ConteudoCartaoAcao(
+          ilustracao: const BolhaCelular(icone: Icons.trending_down_rounded, cor: Cores.alerta, tamanho: 60),
+          titulo: 'Itens para repor',
+          texto: 'Toque em pedir para enviar a solicitação direto ao time de compras.',
+          miolo: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 280),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final item in itensRepor.take(12)) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: Espaco.p),
+                      padding: const EdgeInsets.all(Espaco.m),
+                      decoration: BoxDecoration(color: Cores.fundo, borderRadius: BorderRadius.circular(Raio.m)),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(item.descricao, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+                                Text(
+                                  'Saldo ${Formato.quantidade(motor.disponivelItem(item.codigo, hoje: hoje))} ${item.unidade} · mínimo ${Formato.quantidade(item.minimo)}',
+                                  style: t.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: Espaco.p),
+                          FilledButton.tonal(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(0, 36),
+                              padding: const EdgeInsets.symmetric(horizontal: Espaco.m),
+                            ),
+                            onPressed: () => Navigator.pop(ctx, item.codigo),
+                            child: const Text('Pedir'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (itensRepor.length > 12)
+                    Text('e mais ${itensRepor.length - 12} itens na lista filtrada.', style: t.bodySmall, textAlign: TextAlign.center),
+                ],
+              ),
+            ),
+          ),
+          principal: 'Solicitar compra',
+          aoPrincipal: () => Navigator.pop(ctx, itensRepor.first.codigo),
+          secundario: 'Ver lista filtrada',
+        );
+      },
+    );
+    if (escolhido != null && mounted) {
+      await abrirPedidoDeCompra(context, ref, item: escolhido);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +110,6 @@ class _PainelMateriaisState extends ConsumerState<PainelMateriais> {
     final motor = ref.watch(motorProvider);
     final hoje = ref.watch(hojeProvider);
     final alertas = ref.watch(alertasProvider);
-    final veValores = podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider));
 
     final porItem = <String, List<AlertaEstoque>>{};
     for (final a in alertas) {
@@ -40,11 +119,14 @@ class _PainelMateriaisState extends ConsumerState<PainelMateriais> {
     bool validade(String c) => (porItem[c] ?? const []).any((a) => a.tipo == TipoAlerta.vencido || a.tipo == TipoAlerta.vencendo);
     bool parado(String c) => (porItem[c] ?? const []).any((a) => a.tipo == TipoAlerta.parado);
 
+    final ativos = cad.itens.where((i) => i.ativo).toList();
+    final totalUnidades = ativos.fold<double>(0, (s, i) => s + motor.disponivelItem(i.codigo, hoje: hoje));
+    final itensRepor = ativos.where((i) => repor(i.codigo)).toList();
+
     final q = RegrasCadastro.normalizar(_busca.trim());
     final lista = [
-      for (final i in cad.itens)
-        if (i.ativo &&
-            (q.isEmpty || RegrasCadastro.corresponde(i, _busca)) &&
+      for (final i in ativos)
+        if ((q.isEmpty || RegrasCadastro.corresponde(i, _busca)) &&
             switch (_filtro) {
               1 => repor(i.codigo),
               2 => validade(i.codigo),
@@ -63,15 +145,34 @@ class _PainelMateriaisState extends ConsumerState<PainelMateriais> {
 
         IntrinsicHeight(
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Expanded(
-                child: veValores
-                    ? _Numero(icone: Icons.savings_outlined, rotulo: 'Guardado', valor: Formato.moedaCurta(motor.valorTotal))
-                    : _Numero(icone: Icons.inventory_2_outlined, rotulo: 'Materiais', valor: Formato.inteiro(cad.itens.where((i) => i.ativo).length)),
+                child: _Numero(
+                  icone: Icons.inventory_2_outlined,
+                  rotulo: 'Em estoque',
+                  valor: Formato.inteiro(ativos.length),
+                  detalhe: '${Formato.quantidade(totalUnidades)} un no saldo',
+                  ativo: _filtro == 0,
+                  aoTocar: () => setState(() => _filtro = 0),
+                ),
               ),
               const SizedBox(width: Espaco.m),
               Expanded(
-                child: _Numero(icone: Icons.trending_down_rounded, cor: Cores.alerta, rotulo: 'Para repor', valor: Formato.inteiro(cad.itens.where((i) => repor(i.codigo)).length)),
+                child: _Numero(
+                  icone: Icons.trending_down_rounded,
+                  cor: itensRepor.isEmpty ? Cores.sucesso : Cores.alerta,
+                  rotulo: 'Para repor',
+                  valor: Formato.inteiro(itensRepor.length),
+                  detalhe: itensRepor.isEmpty ? 'Tudo no mínimo' : 'Toque para solicitar',
+                  ativo: _filtro == 1,
+                  aoTocar: () {
+                    setState(() => _filtro = 1);
+                    if (itensRepor.isNotEmpty) {
+                      _abrirModalReposicao(itensRepor, motor, hoje);
+                    }
+                  },
+                ),
               ),
             ],
           ),
@@ -97,6 +198,30 @@ class _PainelMateriaisState extends ConsumerState<PainelMateriais> {
         ),
         const SizedBox(height: Espaco.m),
 
+        if (_filtro == 1 && lista.isNotEmpty) ...[
+          Superficie(
+            onTap: () => abrirPedidoDeCompra(context, ref, item: lista.first.codigo),
+            padding: const EdgeInsets.all(Espaco.m),
+            child: Row(
+              children: [
+                const BolhaCelular(icone: Icons.shopping_cart_outlined, cor: Cores.alerta, tamanho: 40),
+                const SizedBox(width: Espaco.m),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Solicitar reposição para compras', style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
+                      Text(Formato.plural(lista.length, 'material abaixo do mínimo', 'materiais abaixo do mínimo'), style: t.bodySmall),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: Cores.textoFraco),
+              ],
+            ),
+          ),
+          const SizedBox(height: Espaco.m),
+        ],
+
         if (lista.isEmpty)
           const EstadoVazio(titulo: 'Nada encontrado', texto: 'Mude a busca ou o filtro.', icone: Icons.inventory_2_outlined)
         else
@@ -116,30 +241,41 @@ class _PainelMateriaisState extends ConsumerState<PainelMateriais> {
 }
 
 class _Numero extends StatelessWidget {
-  const _Numero({required this.icone, required this.rotulo, required this.valor, this.cor});
+  const _Numero({required this.icone, required this.rotulo, required this.valor, this.cor, this.detalhe, this.ativo = false, this.aoTocar});
   final IconData icone;
   final String rotulo;
   final String valor;
   final Color? cor;
+  final String? detalhe;
+  final bool ativo;
+  final VoidCallback? aoTocar;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final c = cor ?? Theme.of(context).colorScheme.primary;
     return Superficie(
+      onTap: aoTocar,
       padding: const EdgeInsets.all(Espaco.m),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(color: c.withValues(alpha: .12), shape: BoxShape.circle),
-            child: Icon(icone, size: 17, color: c),
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(color: c.withValues(alpha: ativo ? .22 : .12), shape: BoxShape.circle),
+                child: Icon(icone, size: 17, color: c),
+              ),
+              const Spacer(),
+              Icon(ativo ? Icons.filter_alt_rounded : Icons.arrow_outward_rounded, size: 17, color: ativo ? c : Cores.textoFraco),
+            ],
           ),
           const SizedBox(height: Espaco.p),
           Text(rotulo, style: t.bodySmall),
           Text(valor, style: t.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          if (detalhe != null) Text(detalhe!, style: t.bodySmall?.copyWith(color: ativo ? c : Cores.textoFraco, fontWeight: ativo ? FontWeight.w600 : null)),
         ],
       ),
     );
