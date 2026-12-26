@@ -4,16 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'casca_celular.dart';
 import 'demonstracao_cenas.dart';
 import 'identidade_modulo.dart';
 
-const _urlPortalWeb = 'https://arcsys-portal.web.app';
-const modulosComPreview = [ModuloId.servicos, ModuloId.frota, ModuloId.patrimonio];
+const modulosComPreview = <ModuloId>[];
 
-/// Seletor completo de módulos: ativos, preview dos não contratados e atalho do Núcleo (Web).
+/// Seletor dos módulos ativos no app (Estoque, Placas, Compras e Núcleo).
 void mostrarSeletorModulos(
   BuildContext context, {
   required ModuloId atual,
@@ -28,7 +26,7 @@ void mostrarSeletorModulos(
   mostrarModal<void>(
     context,
     titulo: 'Módulos',
-    subtitulo: 'Troque de módulo ou veja como funcionam os módulos opcionais.',
+    subtitulo: 'Escolha o módulo que deseja abrir.',
     conteudo: (ctx) => Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -59,33 +57,6 @@ void mostrarSeletorModulos(
               ),
             ),
           ),
-        if (ehGestor) ...[
-          const SizedBox(height: Espaco.p),
-          const Text('NO PORTAL WEB', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: .8, color: Cores.textoSuave)),
-          const SizedBox(height: Espaco.p),
-          CartaoCelular(
-            aoTocar: () {
-              Navigator.pop(ctx);
-              launchUrl(Uri.parse(_urlPortalWeb), mode: LaunchMode.externalApplication);
-            },
-            child: Row(
-              children: [
-                const EmblemaModulo(ModuloId.equipe, tamanho: 40),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Núcleo e Cadastros', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
-                      Text('Empresas, filiais, equipe, acessos e cadastros completos ficam no computador.', style: Theme.of(ctx).textTheme.bodySmall),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.open_in_new_rounded, size: 19, color: Cores.textoSuave),
-              ],
-            ),
-          ),
-        ],
         if (disponiveis.isNotEmpty) ...[
           const SizedBox(height: Espaco.g),
           const Text('DISPONÍVEIS PARA CONTRATAR', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: .8, color: Cores.textoSuave)),

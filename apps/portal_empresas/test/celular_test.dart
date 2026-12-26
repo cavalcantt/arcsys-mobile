@@ -318,4 +318,29 @@ void main() {
     expect(find.byTooltip('Pergunte ao estoque'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('seletor mostra só Estoque, Placas, Compras e Núcleo e navega pelo Núcleo', (tester) async {
+    await abrirNoCelular(tester);
+    await tester.tap(find.text('Estoque'));
+    await tester.pumpAndSettle();
+    expect(find.text('Módulos'), findsOneWidget);
+    expect(find.text('Compras'), findsOneWidget);
+    expect(find.text('Placas NFC e QR'), findsOneWidget);
+    expect(find.text('Equipe e acessos'), findsOneWidget);
+    for (final fora in ['Patrimônio', 'Ordem de serviço', 'Frota', 'Financeiro', 'Módulo não disponível']) {
+      expect(find.text(fora), findsNothing, reason: fora);
+    }
+
+    await tester.tap(find.text('Equipe e acessos'));
+    await tester.pumpAndSettle();
+    expect(find.text('Núcleo'), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    final ctx = tester.element(find.byType(Scaffold).first);
+    for (final rota in ['/equipe', '/equipe/empresas', '/equipe/acessos', '/equipe/empresa']) {
+      GoRouter.of(ctx).go(rota);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: rota);
+    }
+  });
 }

@@ -10,12 +10,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
+import 'catalogo.dart';
+
 /// Encerra a sessão com segurança: aguarda o signOut no banco antes de limpar o usuário e permissões.
 Future<void> sairDaSessao(WidgetRef ref) async {
   ref.read(visaoCelularOverrideProvider.notifier).definir(null);
   ref.read(filialAtivaProvider.notifier).definir(null);
+  if (ref.read(bancoNucleoAtivoProvider)) ref.read(bancoNucleoProvider).desligar();
   if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).desligar();
   if (ref.read(bancoAtivoProvider)) await ref.read(bancoEstoqueProvider).sair();
+  ref.invalidate(profissionaisProvider);
   ref.invalidate(empresaEditadaProvider);
   ref.invalidate(permissoesSistemaProvider);
   ref.invalidate(regrasCargoProvider);
@@ -33,16 +37,19 @@ Usuario usuarioDoProfissional(WidgetRef ref, Profissional p) {
 /// permissões, regras por tela e exceções individuais vindas do Supabase.
 Usuario usuarioDoBanco(WidgetRef ref, SessaoBanco f) {
   final org = ref.read(organizacaoProvider);
+  final contratados = f.contratados.intersection(catalogoModulos.keys.toSet());
   ref.read(empresaEditadaProvider.notifier).salvar(
-    org.copyWith(nome: f.nomeGrupo, tirarLogo: f.grupo != 1, modulosContratados: f.contratados),
+    org.copyWith(nome: f.nomeGrupo, tirarLogo: f.grupo != 1, modulosContratados: contratados),
+    gravarNoBanco: false,
   );
   ref.read(permissoesSistemaProvider.notifier).substituir(f.permissoes);
   ref.read(regrasCargoProvider.notifier).substituir(f.regrasTelas);
-  if (f.contratados.contains(ModuloId.compras)) unawaited(ref.read(bancoComprasProvider).iniciar(f.grupo));
+  if (contratados.contains(ModuloId.equipe)) unawaited(ref.read(bancoNucleoProvider).iniciar(f.grupo, contratados: contratados));
+  if (contratados.contains(ModuloId.compras)) unawaited(ref.read(bancoComprasProvider).iniciar(f.grupo));
   final todos = ref.read(profissionaisProvider);
   final refProf = todos.where((p) => p.cargo == f.cargo).firstOrNull;
-  final baseModulos = refProf == null ? f.contratados : usuarioDoProfissional(ref, refProf).modulos;
-  final modulos = baseModulos.isEmpty ? f.contratados : f.contratados.intersection(baseModulos);
+  final baseModulos = refProf == null ? contratados : usuarioDoProfissional(ref, refProf).modulos;
+  final modulos = baseModulos.isEmpty ? contratados : contratados.intersection(baseModulos);
   final telas = [for (final g in ref.read(telasDoPortalProvider)) ...g.telas];
   final extras = <String>{...f.telasExtras};
   final ocultas = <String>{...f.telasOcultas};
@@ -418,7 +425,7 @@ class EntrarTela extends ConsumerWidget {
             Wrap(
               spacing: Espaco.p,
               runSpacing: Espaco.p,
-              children: [for (final m in ModuloId.disponiveisPara(org.tipo)) Etiqueta(m.nomePara(org.tipo), icone: m.icone, cor: org.contratou(m) ? cor : Cores.textoFraco)],
+              children: [for (final m in catalogoModulos.keys) Etiqueta(m.nomePara(org.tipo), icone: m.icone, cor: org.contratou(m) ? cor : Cores.textoFraco)],
             ),
           ],
         ),

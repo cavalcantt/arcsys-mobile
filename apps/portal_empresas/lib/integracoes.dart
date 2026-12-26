@@ -54,20 +54,4 @@ final List<Override> integracoes = [
           ),
     ];
   }),
-  // O Financeiro recebe do Estoque os serviços do mês e o custo de material.
-  resumoServicosProvider.overrideWith((ref) {
-    final kits = ref.watch(kitsProvider);
-    final hoje = ref.watch(hojeProvider);
-    final ats = ref.watch(atendimentosProvider).where((a) => a.kitBaixado && hoje.difference(a.abertura).inDays < 30).toList();
-    return [
-      for (final k in kits)
-        if (ats.any((a) => a.kit == k.codigo))
-          ResumoServico(
-            plano: k.nome,
-            quantidade: ats.where((a) => a.kit == k.codigo).length,
-            receita: ats.where((a) => a.kit == k.codigo).length * k.precoVenda,
-            custoMaterial: ats.where((a) => a.kit == k.codigo).fold(0.0, (s, a) => s + a.custoBaixado!),
-          ),
-    ];
-  }),
 ];

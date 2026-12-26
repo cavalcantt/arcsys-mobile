@@ -23,11 +23,7 @@ dependencies:
   estoque:
   compras:
   identificacao:
-  patrimonio:
   equipe:
-  servicos:
-  frota:
-  financeiro:
 
 dev_dependencies:
   flutter_test:

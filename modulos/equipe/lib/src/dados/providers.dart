@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nucleo/nucleo.dart';
 
 import '../dominio/equipe.dart';
+import 'banco_nucleo.dart';
 
 const _todos = {ModuloId.almoxarifado, ModuloId.identificacao, ModuloId.compras, ModuloId.patrimonio, ModuloId.servicos, ModuloId.frota, ModuloId.equipe};
 
@@ -25,6 +26,8 @@ class ProfissionaisNotifier extends Notifier<List<Profissional>> {
 
   String proximoCodigo() => '${state.fold(0, (m, p) => (int.tryParse(p.codigo) ?? 0) > m ? int.parse(p.codigo) : m) + 1}';
 
+  void substituir(List<Profissional> lista) => state = lista;
+
   /// Novo ou alterado. Nome obrigatório; CPF e e-mail, quando informados, válidos e sem repetir.
   void salvar(Profissional p) {
     if (p.nome.trim().length < 3) throw ArgumentError('Informe o nome completo.');
@@ -41,9 +44,16 @@ class ProfissionaisNotifier extends Notifier<List<Profissional>> {
     if (p.modulos.isEmpty) throw ArgumentError('Escolha pelo menos um módulo.');
     final limpo = p.copyWith(nome: p.nome.trim(), email: email == null || email.isEmpty ? null : email);
     state = state.any((o) => o.codigo == p.codigo) ? [for (final o in state) o.codigo == p.codigo ? limpo : o] : [...state, limpo];
+    if (ref.read(bancoNucleoAtivoProvider)) ref.read(bancoNucleoProvider).salvarProfissional(limpo);
   }
 
-  void alternar(String codigo) => state = [for (final o in state) o.codigo == codigo ? o.copyWith(ativo: !o.ativo) : o];
+  void alternar(String codigo) {
+    state = [for (final o in state) o.codigo == codigo ? o.copyWith(ativo: !o.ativo) : o];
+    final alvo = state.where((o) => o.codigo == codigo).firstOrNull;
+    if (alvo != null && ref.read(bancoNucleoAtivoProvider)) {
+      ref.read(bancoNucleoProvider).alternarProfissional(codigo, alvo.ativo);
+    }
+  }
 }
 
 /// Ajustes do padrão por cargo ("Quem vê o quê").
@@ -61,13 +71,17 @@ class RegrasCargoNotifier extends Notifier<RegrasCargo> {
     };
     atual.contains(cargo) ? atual.remove(cargo) : atual.add(cargo);
     state = {...state, tela.caminho: atual};
+    if (ref.read(bancoNucleoAtivoProvider)) ref.read(bancoNucleoProvider).salvarRegraTela(tela.caminho, atual);
   }
 
   /// Volta a tela ao padrão do módulo.
-  void restaurar(String caminho) => state = {
-    for (final e in state.entries)
-      if (e.key != caminho) e.key: e.value,
-  };
+  void restaurar(String caminho) {
+    state = {
+      for (final e in state.entries)
+        if (e.key != caminho) e.key: e.value,
+    };
+    if (ref.read(bancoNucleoAtivoProvider)) ref.read(bancoNucleoProvider).salvarRegraTela(caminho, null);
+  }
 
   void substituir(RegrasCargo r) => state = r;
 }
@@ -83,5 +97,10 @@ class EmpresaEditadaNotifier extends Notifier<Organizacao?> {
   @override
   Organizacao? build() => null;
 
-  void salvar(Organizacao org) => state = org;
+  void salvar(Organizacao org, {bool gravarNoBanco = true}) {
+    state = org;
+    if (gravarNoBanco && ref.read(bancoNucleoAtivoProvider)) {
+      ref.read(bancoNucleoProvider).salvarDadosEmpresa(org);
+    }
+  }
 }

@@ -9,11 +9,14 @@ import 'package:nucleo/nucleo.dart';
 
 import 'src/telas/acessos_tela.dart';
 import 'src/telas/empresa_tela.dart';
+import 'src/telas/empresas_nucleo_tela.dart';
 import 'src/telas/profissionais_tela.dart';
 
+export 'src/dados/banco_nucleo.dart' show BancoNucleo, bancoNucleoAtivoProvider, bancoNucleoProvider, profissionaisDoBanco, regrasTelasDoBanco;
 export 'src/dados/providers.dart';
 export 'src/dominio/equipe.dart';
 export 'src/telas/empresa_tela.dart' show EmpresaTela;
+export 'src/telas/empresas_nucleo_tela.dart' show EmpresasNucleoTela;
 export 'src/telas/formulario_profissional.dart' show abrirProfissional;
 
 const _gestao = {Cargo.diretoria, Cargo.gerente, Cargo.administrador};
@@ -29,6 +32,16 @@ final moduloEquipe = DefinicaoModulo(
     construir: (_) => const ProfissionaisTela(),
   ),
   grupos: [
+    GrupoTelas('Empresas', [
+      TelaModulo(
+        caminho: '/equipe/empresas',
+        titulo: 'Empresas e filiais',
+        descricao: 'CNPJs e pontos de apoio do grupo',
+        icone: Icons.business_outlined,
+        cargos: _gestao,
+        construir: (_) => const EmpresasNucleoTela(),
+      ),
+    ]),
     GrupoTelas('Acessos', [
       TelaModulo(
         caminho: '/equipe/acessos',

@@ -14,6 +14,7 @@ dependencies:
   nucleo_ui:
   cadastros:
   image_picker: ^1.2.4
+  supabase_flutter: ^2.10.0
 
 dev_dependencies:
   flutter_test:

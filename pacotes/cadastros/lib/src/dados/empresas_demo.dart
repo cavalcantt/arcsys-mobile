@@ -44,6 +44,23 @@ class EmpresasGrupoNotifier extends Notifier<GrupoEmpresas> {
   /// Troca tudo pelo que veio do banco.
   void substituir(GrupoEmpresas g) => state = g;
 
+  /// Cria ou renomeia uma filial (ponto de apoio).
+  void salvarFilial(String? nomeAtual, String nomeNovo) {
+    final limpo = nomeNovo.trim();
+    if (limpo.length < 2) throw ArgumentError('Informe o nome da filial.');
+    if (state.pontosApoio.any((p) => p != nomeAtual && p.toLowerCase() == limpo.toLowerCase())) {
+      throw ArgumentError('Já existe uma filial com esse nome.');
+    }
+    if (nomeAtual != null && state.pontosApoio.contains(nomeAtual)) {
+      state = state.copyWith(
+        pontosApoio: [for (final p in state.pontosApoio) p == nomeAtual ? limpo : p],
+        empresas: [for (final e in state.empresas) e.pontoApoio == nomeAtual ? e.copyWith(pontoApoio: limpo) : e],
+      );
+    } else {
+      state = state.copyWith(pontosApoio: [...state.pontosApoio, limpo]);
+    }
+  }
+
   /// Nova ou alterada. Nome e CNPJ válido obrigatórios; CNPJ sem repetir.
   void salvar(EmpresaGrupo e) {
     if (e.nome.trim().length < 3) throw ArgumentError('Informe o nome da empresa.');

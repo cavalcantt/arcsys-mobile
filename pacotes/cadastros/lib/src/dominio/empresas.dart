@@ -89,8 +89,8 @@ class GrupoEmpresas {
 
   List<PessoaGrupo> get pessoasAtivas => [for (final p in pessoas) if (p.ativo) p];
 
-  GrupoEmpresas copyWith({List<EmpresaGrupo>? empresas, List<PessoaGrupo>? pessoas}) =>
-      GrupoEmpresas(pontosApoio: pontosApoio, empresas: empresas ?? this.empresas, pessoas: pessoas ?? this.pessoas);
+  GrupoEmpresas copyWith({List<String>? pontosApoio, List<EmpresaGrupo>? empresas, List<PessoaGrupo>? pessoas}) =>
+      GrupoEmpresas(pontosApoio: pontosApoio ?? this.pontosApoio, empresas: empresas ?? this.empresas, pessoas: pessoas ?? this.pessoas);
 
   String get central => pontosApoio.isEmpty ? '' : pontosApoio.first;
 

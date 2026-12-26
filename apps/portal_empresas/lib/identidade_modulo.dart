@@ -40,7 +40,7 @@ String _nomeCurto(ModuloId id) => switch (id) {
   ModuloId.servicos => 'Serviços',
   ModuloId.frota => 'Frota',
   ModuloId.patrimonio => 'Patrimônio',
-  ModuloId.equipe => 'Equipe',
+  ModuloId.equipe => 'Núcleo',
   ModuloId.financeiro => 'Financeiro',
   _ => id.nomePara(TipoOrganizacao.empresa),
 };

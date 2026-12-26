@@ -73,4 +73,29 @@ void main() {
       Cargo.motorista,
     ]));
   });
+
+  test('profissionaisDoBanco e regrasTelasDoBanco convertem linhas do Supabase', () {
+    final lista = profissionaisDoBanco(
+      funcionarios: const [
+        {'cod_funcionario': 10, 'nome': 'Fernanda Rocha', 'cod_cargo': 2, 'cod_setor': 5, 'email': 'fernanda@arcsys.arcsys', 'ativo': true},
+      ],
+      cargos: const [
+        {'cod_cargo': 2, 'perfil': 'comprador'},
+      ],
+      excecoes: const [
+        {'cod_funcionario': 10, 'rota': '/estoque/relatorios', 'liberada': true},
+        {'cod_funcionario': 10, 'rota': '/compras/painel', 'liberada': false},
+      ],
+      contratados: const {ModuloId.almoxarifado, ModuloId.compras, ModuloId.equipe},
+    );
+    expect(lista.single.codigo, '10');
+    expect(lista.single.cargo, Cargo.comprador);
+    expect(lista.single.telasExtras, {'/estoque/relatorios'});
+    expect(lista.single.telasOcultas, {'/compras/painel'});
+
+    final regras = regrasTelasDoBanco(const [
+      {'rota': '/estoque/mapa', 'perfis': ['diretoria', 'almoxarife']},
+    ]);
+    expect(regras['/estoque/mapa'], {Cargo.diretoria, Cargo.almoxarife});
+  });
 }

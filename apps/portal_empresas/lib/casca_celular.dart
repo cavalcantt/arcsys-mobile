@@ -30,9 +30,7 @@ const telasNoCelular = {
   '/estoque/requisicoes',
   '/estoque/balcao', //
   '/compras/painel', '/compras', '/compras/requisicoes', '/compras/pedidos', //
-  '/patrimonio', '/patrimonio/inventario', '/patrimonio/bens', //
-  '/servicos', '/servicos/ordens', '/servicos/ordem', //
-  '/frota', '/frota/veiculos', '/frota/checklist', //
+  '/equipe', '/equipe/empresas', '/equipe/acessos', '/equipe/empresa', //
   '/placas',
 };
 
@@ -43,25 +41,21 @@ const _barras = <ModuloId, List<DestinoBarra>>{
     DestinoBarra('Cotações', Icons.request_quote_outlined, Icons.request_quote_rounded, caminho: '/compras'),
     DestinoBarra('Pedidos', Icons.local_shipping_outlined, Icons.local_shipping_rounded, caminho: '/compras/pedidos'),
   ],
-  ModuloId.patrimonio: [
-    DestinoBarra('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/patrimonio'),
-    DestinoBarra('Conferir', Icons.fact_check_outlined, Icons.fact_check_rounded, caminho: '/patrimonio/inventario'),
-    DestinoBarra('Bens', Icons.chair_outlined, Icons.chair_rounded, caminho: '/patrimonio/bens'),
-  ],
-  ModuloId.servicos: [
-    DestinoBarra('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/servicos'),
-    DestinoBarra('Ordens', Icons.construction_outlined, Icons.construction_rounded, caminho: '/servicos/ordens'),
-  ],
-  ModuloId.frota: [
-    DestinoBarra('Início', Icons.home_outlined, Icons.home_rounded, caminho: '/frota'),
-    DestinoBarra('Checklist', Icons.fact_check_outlined, Icons.fact_check_rounded, caminho: '/frota/checklist'),
-    DestinoBarra('Veículos', Icons.airport_shuttle_outlined, Icons.airport_shuttle_rounded, caminho: '/frota/veiculos'),
+  ModuloId.equipe: [
+    DestinoBarra('Equipe', Icons.groups_outlined, Icons.groups_rounded, caminho: '/equipe'),
+    DestinoBarra('Empresas', Icons.business_outlined, Icons.business_rounded, caminho: '/equipe/empresas'),
+    DestinoBarra('Acessos', Icons.admin_panel_settings_outlined, Icons.admin_panel_settings_rounded, caminho: '/equipe/acessos'),
   ],
   ModuloId.identificacao: [DestinoBarra('Placas', Icons.nfc_outlined, Icons.nfc_rounded, caminho: '/placas')],
 };
 
 /// A primeira tela de cada módulo no celular (o seletor de módulos leva para ela).
-const inicioNoCelular = <ModuloId, String>{ModuloId.almoxarifado: '/estoque', ModuloId.compras: '/compras/painel', ModuloId.patrimonio: '/patrimonio', ModuloId.servicos: '/servicos', ModuloId.frota: '/frota', ModuloId.identificacao: '/placas'};
+const inicioNoCelular = <ModuloId, String>{
+  ModuloId.almoxarifado: '/estoque',
+  ModuloId.compras: '/compras/painel',
+  ModuloId.equipe: '/equipe',
+  ModuloId.identificacao: '/placas',
+};
 
 /// Resolve a tela inicial efetiva do módulo para o perfil atual.
 String? inicioEfetivoDoModulo(ModuloId id, {required bool ehGestor, required bool Function(String) pode}) {
@@ -291,6 +285,9 @@ class CascaCelular extends ConsumerWidget {
           if (pode(c)) telas[c]!,
       if (atualMod == ModuloId.compras)
         for (final c in noMaisCompras)
+          if (pode(c) && c != caminho) telas[c]!,
+      if (atualMod == ModuloId.equipe)
+        for (final c in const ['/equipe/empresa'])
           if (pode(c) && c != caminho) telas[c]!,
       // os outros módulos da pessoa entram como atalho para o início deles
       for (final m in meus)

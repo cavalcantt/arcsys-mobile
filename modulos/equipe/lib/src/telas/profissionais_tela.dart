@@ -39,6 +39,69 @@ class _ProfissionaisTelaState extends ConsumerState<ProfissionaisTela> {
     ];
     String setor(Profissional p) => cad.setor(p.setor ?? '')?.nome ?? 'Sem setor';
     final comExcecao = todos.where((p) => p.telasExtras.isNotEmpty || p.telasOcultas.isNotEmpty).length;
+    final ativos = todos.where((p) => p.ativo).length;
+    final celular = MediaQuery.sizeOf(context).width < Quebra.celular;
+    final t = Theme.of(context).textTheme;
+    final cor = Theme.of(context).colorScheme.primary;
+
+    if (celular) {
+      return ListaCelular(
+        filhos: [
+          Text('Núcleo', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -.6, fontSize: 32)),
+          const SizedBox(height: 4),
+          Text('${org.nome} · equipe e cargos', style: t.bodyMedium?.copyWith(color: Cores.textoSuave)),
+          const SizedBox(height: 18),
+          ParCelular(
+            a: MiniCelular(icone: Icons.groups_outlined, cor: cor, valor: '$ativos', rotulo: 'Ativos de ${todos.length}'),
+            b: MiniCelular(icone: Icons.tune_rounded, cor: comExcecao == 0 ? Cores.sucesso : Cores.alerta, valor: '$comExcecao', rotulo: 'Acesso próprio'),
+          ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: () => abrirProfissional(context, ref),
+            icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+            label: const Text('Novo profissional'),
+          ),
+          const SizedBox(height: Espaco.m),
+          TextField(
+            onChanged: (v) => setState(() => _busca = v),
+            decoration: const InputDecoration(hintText: 'Buscar nome, cargo ou CPF', prefixIcon: Icon(Icons.search_rounded)),
+          ),
+          const SizedBox(height: Espaco.p),
+          Wrap(
+            spacing: Espaco.p,
+            children: [
+              ChoiceChip(label: const Text('Todos'), selected: _rapido == 0, onSelected: (_) => setState(() => _rapido = 0)),
+              ChoiceChip(label: const Text('Ativos'), selected: _rapido == 1, onSelected: (_) => setState(() => _rapido = 1)),
+              ChoiceChip(label: const Text('Inativos'), selected: _rapido == 2, onSelected: (_) => setState(() => _rapido = 2)),
+            ],
+          ),
+          const SizedBox(height: Espaco.m),
+          if (lista.isEmpty)
+            const EstadoVazio(titulo: 'Ninguém encontrado', texto: 'Mude a busca ou cadastre um profissional.', icone: Icons.groups_outlined)
+          else
+            for (final p in lista)
+              Padding(
+                padding: const EdgeInsets.only(bottom: Espaco.p),
+                child: CartaoItem(
+                  inicio: CircleAvatar(
+                    backgroundColor: p.ativo ? cor.withValues(alpha: .12) : Cores.fundo,
+                    child: Text(
+                      _iniciais(p.nome),
+                      style: TextStyle(fontWeight: FontWeight.w800, color: p.ativo ? cor : Cores.textoFraco),
+                    ),
+                  ),
+                  titulo: p.nome,
+                  subtitulo: '${p.cargo.rotulo} · ${setor(p)}',
+                  etiquetas: [
+                    if (p.telasExtras.isNotEmpty || p.telasOcultas.isNotEmpty) const Etiqueta('Acesso próprio', icone: Icons.tune_rounded, cor: Cores.alerta),
+                    if (!p.ativo) const Etiqueta('Inativo', cor: Cores.textoFraco),
+                  ],
+                  onTap: () => abrirProfissional(context, ref, editar: p),
+                ),
+              ),
+        ],
+      );
+    }
 
     return TelaPadrao(
       titulo: 'Profissionais',

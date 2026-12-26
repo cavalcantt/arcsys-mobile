@@ -9,7 +9,7 @@ import '../dominio/equipe.dart';
 /// Quem vê o quê: cada tela de cada módulo e os cargos que a veem. Marque ou
 /// desmarque para mudar o padrão do cargo; vale na hora para todos daquele
 /// cargo (menos quem tem exceção própria, no cadastro da pessoa).
-class AcessosTela extends ConsumerWidget {
+class AcessosTela extends ConsumerStatefulWidget {
   const AcessosTela({super.key});
 
   static const passos = [
@@ -19,18 +19,96 @@ class AcessosTela extends ConsumerWidget {
   ];
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AcessosTela> createState() => _AcessosTelaState();
+}
+
+class _AcessosTelaState extends ConsumerState<AcessosTela> {
+  Cargo _cargoSel = Cargo.almoxarife;
+
+  @override
+  Widget build(BuildContext context) {
     final grupos = ref.watch(telasDoPortalProvider);
     final regras = ref.watch(regrasCargoProvider);
     final equipe = ref.watch(profissionaisProvider);
     final org = ref.watch(organizacaoProvider);
     final t = Theme.of(context).textTheme;
     final ajustadas = regras.length;
+    final celular = MediaQuery.sizeOf(context).width < Quebra.celular;
+
+    if (celular) {
+      return ListaCelular(
+        filhos: [
+          Text('Quem vê o quê', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -.6, fontSize: 30)),
+          const SizedBox(height: 4),
+          Text('Escolha o cargo e ajuste as telas liberadas', style: t.bodyMedium?.copyWith(color: Cores.textoSuave)),
+          const SizedBox(height: 16),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final c in cargosEmpresa) ...[
+                  ChoiceChip(
+                    label: Text(c.rotulo),
+                    selected: _cargoSel == c,
+                    onSelected: (_) => setState(() => _cargoSel = c),
+                  ),
+                  const SizedBox(width: Espaco.p),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: Espaco.m),
+          if (ajustadas > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Espaco.m),
+              child: DicaSistema(texto: '$ajustadas ${ajustadas == 1 ? 'tela está' : 'telas estão'} fora do padrão do módulo.'),
+            ),
+          for (final g in grupos)
+            Padding(
+              padding: const EdgeInsets.only(bottom: Espaco.m),
+              child: Secao(
+                titulo: g.id.nomePara(org.tipo),
+                subtitulo: '${g.telas.length} telas · ${equipe.where((p) => p.ativo && p.modulos.contains(g.id)).length} pessoas',
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: Column(
+                    children: [
+                      for (final (i, tela) in g.telas.indexed) ...[
+                        if (i > 0) const Divider(height: 1),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          secondary: Icon(tela.icone, size: 20, color: Cores.textoSuave),
+                          title: Text(tela.titulo, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                          subtitle: regras.containsKey(tela.caminho)
+                              ? Wrap(
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  spacing: 4,
+                                  children: [
+                                    const Etiqueta('Personalizada', cor: Cores.alerta),
+                                    TextButton(
+                                      onPressed: () => ref.read(regrasCargoProvider.notifier).restaurar(tela.caminho),
+                                      child: const Text('Restaurar'),
+                                    ),
+                                  ],
+                                )
+                              : null,
+                          value: RegrasAcesso.cargoVe(tela, _cargoSel, regras),
+                          onChanged: (_) => ref.read(regrasCargoProvider.notifier).alternar(tela, _cargoSel),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    }
 
     return TelaPadrao(
       titulo: 'Quem vê o quê',
       subtitulo: 'O acesso de cada cargo a cada tela',
-      passos: passos,
+      passos: AcessosTela.passos,
       filhos: [
         if (ajustadas > 0) DicaSistema(texto: '$ajustadas ${ajustadas == 1 ? 'tela está' : 'telas estão'} fora do padrão do módulo. Use a seta da linha para voltar ao padrão.'),
         AlvoAjuda(
