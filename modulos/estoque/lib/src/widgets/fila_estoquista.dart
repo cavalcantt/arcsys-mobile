@@ -11,6 +11,7 @@ import '../dominio/configuracao.dart';
 import '../dominio/motor.dart';
 import '../dominio/requisicao.dart';
 import 'ficha_item.dart';
+import 'fila_estoquista_filtros.dart';
 import 'formularios.dart';
 import 'pedir_compra.dart';
 import 'requisicao_acoes.dart';
@@ -36,11 +37,9 @@ class ContagemDoDiaNotifier extends Notifier<({String dia, List<String> feitos})
   }
 }
 
-enum _Grupo { entregar, enviar, receber, contar, gestor }
-
 typedef _Tarefa = ({
   String chave,
-  _Grupo grupo,
+  GrupoFila grupo,
   double peso,
   IconData icone,
   Color cor,
@@ -65,7 +64,7 @@ class FilaEstoquista extends ConsumerStatefulWidget {
 }
 
 class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
-  _Grupo? _filtro;
+  GrupoFila? _filtro;
 
   @override
   Widget build(BuildContext context) {
@@ -86,7 +85,7 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
         if (r.situacao == SituacaoRequisicao.aberta && r.tipo == TipoRequisicao.retirada)
           (
             chave: r.codigo,
-            grupo: _Grupo.entregar,
+            grupo: GrupoFila.entregar,
             peso: 0,
             icone: Icons.back_hand_outlined,
             cor: Cores.perigo,
@@ -102,7 +101,7 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
         else if (r.situacao == SituacaoRequisicao.aberta)
           (
             chave: r.codigo,
-            grupo: _Grupo.enviar,
+            grupo: GrupoFila.enviar,
             peso: 1,
             icone: Icons.local_shipping_outlined,
             cor: cor,
@@ -118,7 +117,7 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
         else if (r.situacao == SituacaoRequisicao.emCaminho)
           (
             chave: r.codigo,
-            grupo: _Grupo.receber,
+            grupo: GrupoFila.receber,
             peso: 1,
             icone: Icons.move_to_inbox_outlined,
             cor: Cores.inclusao,
@@ -134,7 +133,7 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
         else if (r.situacao == SituacaoRequisicao.aguardandoAprovacao)
           (
             chave: r.codigo,
-            grupo: _Grupo.gestor,
+            grupo: GrupoFila.gestor,
             peso: 6,
             icone: Icons.hourglass_top_rounded,
             cor: Cores.textoSuave,
@@ -159,7 +158,7 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
         if (!contagem.feitos.contains(c))
           (
             chave: 'contar-$c',
-            grupo: _Grupo.contar,
+            grupo: GrupoFila.contar,
             peso: 3,
             icone: Icons.fact_check_outlined,
             cor: Cores.info,
@@ -176,7 +175,7 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
       for (final a in alertas.where((x) => x.tipo == TipoAlerta.vencido || x.tipo == TipoAlerta.vencendo).take(4))
         (
           chave: 'val-${a.item}-${a.lote}',
-          grupo: _Grupo.contar,
+          grupo: GrupoFila.contar,
           peso: a.tipo == TipoAlerta.vencido ? 2 : 4,
           icone: Icons.event_busy_outlined,
           cor: a.tipo == TipoAlerta.vencido ? Cores.perigo : Cores.alerta,
@@ -192,7 +191,7 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
       for (final at in atendimentos.where((a) => !a.kitBaixado && a.etapa.index < 3))
         (
           chave: at.codigo,
-          grupo: _Grupo.enviar,
+          grupo: GrupoFila.enviar,
           peso: .5,
           icone: Icons.assignment_turned_in_outlined,
           cor: Cores.alerta,
@@ -208,7 +207,7 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
     ]..sort((a, b) => a.peso.compareTo(b.peso));
 
     final visiveis = _filtro == null ? tarefas : tarefas.where((t) => t.grupo == _filtro).toList();
-    int conta(_Grupo g) => tarefas.where((t) => t.grupo == g).length;
+    int conta(GrupoFila g) => tarefas.where((t) => t.grupo == g).length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -243,22 +242,54 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
             ],
           ],
         ),
-        CabecaCelular(titulo: 'O que fazer agora', contagem: tarefas.where((t) => t.peso < 1).length),
-        SizedBox(
-          height: 40,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
-            padding: EdgeInsets.zero,
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  const Flexible(
+                    child: Text('O que fazer agora', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  ),
+                  if (tarefas.where((t) => t.peso < 1).isNotEmpty) ...[
+                    const SizedBox(width: 8),
+                    ChipCelular(texto: '${tarefas.where((t) => t.peso < 1).length}', cor: Cores.perigo),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              ),
+              onPressed: () => abrirModalFiltrosFila(
+                context,
+                atual: _filtro,
+                total: tarefas.length,
+                contar: conta,
+                aoEscolher: (g) => setState(() => _filtro = g),
+              ),
+              icon: const Icon(Icons.tune_rounded, size: 17),
+              label: Text(_filtro == null ? 'Filtrar' : 'Filtrado'),
+            ),
+          ],
+        ),
+        if (_filtro != null) ...[
+          const SizedBox(height: 8),
+          Row(
             children: [
-              for (final (g, rotulo) in [(null, 'Tudo'), (_Grupo.entregar, 'Entregar'), (_Grupo.enviar, 'Enviar'), (_Grupo.receber, 'Receber'), (_Grupo.contar, 'Contar')])
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(label: Text('$rotulo ${g == null ? tarefas.length : conta(g)}'), selected: _filtro == g, onSelected: (_) => setState(() => _filtro = g)),
-                ),
+              Flexible(child: ChipCelular(texto: 'Filtro: ${_filtro!.curto}', cor: cor)),
+              const SizedBox(width: 6),
+              TextButton(
+                style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                onPressed: () => setState(() => _filtro = null),
+                child: const Text('Limpar'),
+              ),
             ],
           ),
-        ),
+        ],
         const SizedBox(height: 12),
         if (visiveis.isEmpty)
           const CartaoCelular(

@@ -102,7 +102,7 @@ class CascaCelular extends ConsumerWidget {
         if (org.contratou(m.id) && (u?.podeAbrir(m.id) ?? false) && inicioNoCelular.containsKey(m.id) && inicioEfetivoDoModulo(m.id, ehGestor: ehGestor, pode: pode) != null) m.id,
     ];
     final atualMod = moduloDoCaminho(caminho) ?? (meus.isEmpty ? ModuloId.almoxarifado : meus.first);
-    final usarQrNaBarra = atualMod == ModuloId.almoxarifado && pode('/estoque/leitor');
+    final usarQrNaBarra = atualMod == ModuloId.almoxarifado && operacao && pode('/estoque/leitor');
     final pendentesSol = atualMod == ModuloId.compras ? ref.watch(requisicoesProvider).where((r) => r.pendenteAnalise).length : 0;
     final pendentesPed = atualMod == ModuloId.compras
         ? ref.watch(pedidosProvider).where((p) => !p.cancelado && (p.etapa == EtapaPedido.emitido || p.atrasado(ref.watch(hojeProvider)))).length
@@ -269,16 +269,16 @@ class CascaCelular extends ConsumerWidget {
     // aqui sobra só a validade
     const noMaisDaOperacao = ['/estoque/validade'];
     const noMaisDaGestao = [
-      '/estoque/leitor',
       '/estoque/itens',
       '/estoque/movimentacoes',
-      '/estoque/inventario',
       '/estoque/validade',
       '/estoque/requisicoes',
-      '/estoque/balcao',
-      '/estoque/atendimentos',
     ];
     final noMaisCompras = ['/compras/requisicoes', if (ehGestor) '/compras/painel'];
+    final modulosAtalho = <String, ModuloId>{
+      for (final m in meus)
+        if (m != atualMod) (inicioEfetivoDoModulo(m, ehGestor: ehGestor, pode: pode) ?? inicioNoCelular[m]!): m,
+    };
     final lista = [
       if (atualMod == ModuloId.almoxarifado)
         for (final c in operacao ? noMaisDaOperacao : noMaisDaGestao)
@@ -290,8 +290,8 @@ class CascaCelular extends ConsumerWidget {
         for (final c in const ['/equipe/empresa'])
           if (pode(c) && c != caminho) telas[c]!,
       // os outros módulos da pessoa entram como atalho para o início deles
-      for (final m in meus)
-        if (m != atualMod) TelaModulo(caminho: inicioEfetivoDoModulo(m, ehGestor: ehGestor, pode: pode) ?? inicioNoCelular[m]!, titulo: m.nomePara(TipoOrganizacao.empresa), descricao: m.descricao, icone: m.icone, construir: (_) => const SizedBox.shrink()),
+      for (final e in modulosAtalho.entries)
+        TelaModulo(caminho: e.key, titulo: e.value.nomePara(TipoOrganizacao.empresa), descricao: e.value.descricao, icone: e.value.icone, construir: (_) => const SizedBox.shrink()),
     ];
     mostrarModal<void>(
       context,
@@ -333,19 +333,6 @@ class CascaCelular extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: Espaco.m),
-              if (podeAlternarVisaoCelular(u.cargo) && atualMod == ModuloId.almoxarifado) ...[
-                Text('VISÃO DO APP', style: t.bodySmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: .8)),
-                const SizedBox(height: Espaco.p),
-                SeletorVisaoCelular(
-                  operacao: operacao,
-                  aoMudar: (usarOperacao) {
-                    ref.read(visaoCelularOverrideProvider.notifier).definir(usarOperacao ? PerfilCelular.operacao : PerfilCelular.gestao);
-                    Navigator.pop(ctx);
-                    context.go('/estoque');
-                  },
-                ),
-                const SizedBox(height: Espaco.m),
-              ],
               if (ref.read(empresasGrupoProvider).pontosApoio.toSet().length > 1) ...[
                 Builder(
                   builder: (_) {
@@ -384,12 +371,14 @@ class CascaCelular extends ConsumerWidget {
                       if (i > 0) const Divider(height: 1, indent: 60),
                       ListTile(
                         contentPadding: const EdgeInsets.symmetric(horizontal: Espaco.g, vertical: 2),
-                        leading: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(color: cor.withValues(alpha: .08), borderRadius: BorderRadius.circular(Raio.p)),
-                          child: Icon(tela.icone, size: 19, color: cor),
-                        ),
+                        leading: modulosAtalho[tela.caminho] != null
+                            ? EmblemaModulo(modulosAtalho[tela.caminho]!, tamanho: 38)
+                            : Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(color: cor.withValues(alpha: .08), borderRadius: BorderRadius.circular(Raio.p)),
+                                child: Icon(tela.icone, size: 19, color: cor),
+                              ),
                         title: Text(tela.titulo, style: const TextStyle(fontWeight: FontWeight.w600)),
                         subtitle: tela.descricao == null ? null : Text(tela.descricao!),
                         trailing: const Icon(Icons.chevron_right_rounded, color: Cores.textoFraco),

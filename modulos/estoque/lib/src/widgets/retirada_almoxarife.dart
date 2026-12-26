@@ -205,7 +205,8 @@ Future<void> abrirRetiradaAlmoxarife(BuildContext context, WidgetRef ref) async 
             if (filiais.length > 1) ...[
               const SizedBox(height: Espaco.g),
               CampoRotulado(
-                rotulo: 'Filial',
+                rotulo: 'Unidade / filial de saída',
+                ajuda: 'De qual unidade (Matriz ou filial) o material está saindo.',
                 child: DropdownButtonFormField<String>(
                   key: ValueKey('filial_$filial'),
                   isExpanded: true,
@@ -221,7 +222,8 @@ Future<void> abrirRetiradaAlmoxarife(BuildContext context, WidgetRef ref) async 
             ],
             const SizedBox(height: Espaco.g),
             CampoRotulado(
-              rotulo: 'Almoxarifado / local',
+              rotulo: 'Saindo de qual estoque',
+              ajuda: 'O saldo será descontado deste local.',
               child: DropdownButtonFormField<String>(
                 key: ValueKey('local_${filial}_$local'),
                 isExpanded: true,
@@ -233,7 +235,8 @@ Future<void> abrirRetiradaAlmoxarife(BuildContext context, WidgetRef ref) async 
             if (grupo.ativas.length > 1) ...[
               const SizedBox(height: Espaco.g),
               CampoRotulado(
-                rotulo: 'Empresa (CNPJ)',
+                rotulo: 'Empresa que consome (CNPJ)',
+                ajuda: 'Preenchida automaticamente ao escolher o funcionário.',
                 child: DropdownButtonFormField<String>(
                   key: ValueKey(empresa),
                   isExpanded: true,

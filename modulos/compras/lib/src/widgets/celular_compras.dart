@@ -85,7 +85,7 @@ class PainelComprasCelular extends ConsumerWidget {
             rotulo: 'Em negociação',
             valor: emJogo,
             formatar: Formato.moedaCurta,
-            emblema: const Caixa3D(forma: FormaCaixa3D.esteira, tamanho: 64),
+            emblema: const Emblema3D(assetNome: 'modulo_compras.png', iconeFallback: Icons.shopping_cart_outlined, tamanho: 64, flutuar: false),
             aoTocar: () => context.go('/compras'),
             chips: [
               ChipCelular(texto: '${Formato.moedaCurta(economia)} economizados', cor: Cores.sucesso),

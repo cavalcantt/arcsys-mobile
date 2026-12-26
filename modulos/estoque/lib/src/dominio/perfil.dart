@@ -18,12 +18,10 @@ PerfilCelular perfilDoCargo(Cargo? cargo) => switch (cargo) {
   _ => PerfilCelular.gestao,
 };
 
-/// Permite que gestores e administradores testem a visão operacional no celular.
-bool podeAlternarVisaoCelular(Cargo? cargo) =>
-    cargo == Cargo.administrador || cargo == Cargo.diretoria || cargo == Cargo.gerente;
+/// No celular, operador e gestor têm acessos estritamente separados pelo cargo.
+bool podeAlternarVisaoCelular(Cargo? cargo) => false;
 
-PerfilCelular perfilEfetivoCelular(Cargo? cargo, PerfilCelular? override) =>
-    podeAlternarVisaoCelular(cargo) && override != null ? override : perfilDoCargo(cargo);
+PerfilCelular perfilEfetivoCelular(Cargo? cargo, PerfilCelular? override) => perfilDoCargo(cargo);
 
 final visaoCelularOverrideProvider =
     NotifierProvider<VisaoCelularOverrideNotifier, PerfilCelular?>(VisaoCelularOverrideNotifier.new);

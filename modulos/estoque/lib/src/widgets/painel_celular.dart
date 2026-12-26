@@ -93,7 +93,7 @@ class PainelCelular extends ConsumerWidget {
                   ],
                 ),
               ),
-              _Bolha(icone: Icons.inventory_2_outlined, cor: cor),
+              Emblema3D(assetNome: 'modulo_almoxarifado.png', iconeFallback: Icons.inventory_2_outlined, cor: cor, tamanho: 56, flutuar: false),
             ],
           ),
         ),

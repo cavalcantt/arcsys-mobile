@@ -32,9 +32,9 @@ void main() {
   testWidgets('celular: barra embaixo e início em cartões', (tester) async {
     await abrirNoCelular(tester);
     expect(find.byType(Drawer), findsNothing);
-    // o botão redondo da barra lê QR e a IA fica no topo
+    // o botão redondo da barra abre a IA no perfil de gestão (Ler QR fica no perfil operacional)
     expect(find.byTooltip('Pergunte ao estoque'), findsOneWidget);
-    expect(find.text('Ler QR'), findsOneWidget);
+    expect(find.text('Ler QR'), findsNothing);
     // gestão: a navegação das especificações (Home, Mapa 3D, Relatórios)
     for (final r in ['Início', 'Mapa 3D', 'Relatórios', 'Mais']) {
       expect(find.text(r), findsOneWidget, reason: r);
@@ -303,19 +303,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('gestão: menu Mais alterna para visão Operação', (tester) async {
+  testWidgets('gestão e operação têm acessos separados no celular', (tester) async {
     await abrirNoCelular(tester);
     await tester.tap(find.text('Mais'));
     await tester.pumpAndSettle();
-    expect(find.text('Gestão'), findsOneWidget);
-    expect(find.text('Operação'), findsOneWidget);
-    expect(find.text('Ler placa ou código'), findsOneWidget);
-    await tester.tap(find.text('Operação'));
+    expect(find.text('Gestão'), findsNothing);
+    expect(find.text('Operação'), findsNothing);
+    expect(find.text('Ler placa ou código'), findsNothing);
+    expect(find.text('Mapa do estoque'), findsNothing);
+    expect(find.text('Sair'), findsOneWidget);
+    await tester.tap(find.text('Sair'));
     await tester.pumpAndSettle();
-    expect(find.text('Materiais'), findsOneWidget);
-    expect(find.text('Lançar'), findsOneWidget);
-    expect(find.text('Ler QR'), findsOneWidget);
-    expect(find.byTooltip('Pergunte ao estoque'), findsOneWidget);
+
+    await tester.tap(find.text('Marcos Lima'));
+    await tester.pumpAndSettle();
+    for (final r in ['Início', 'Materiais', 'Lançar', 'Mais', 'Ler QR']) {
+      expect(find.text(r), findsOneWidget, reason: r);
+    }
+    for (final fora in ['Mapa 3D', 'Relatórios']) {
+      expect(find.text(fora), findsNothing, reason: fora);
+    }
+    await tester.tap(find.text('Estoque'));
+    await tester.pumpAndSettle();
+    expect(find.text('Equipe e acessos'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -344,11 +354,20 @@ void main() {
     }
   });
 
-  testWidgets('gestão em visão Operação não vê R\$ em Materiais nem Lançamentos e pode pedir reposição', (tester) async {
-    await abrirNoCelular(tester);
-    await tester.tap(find.text('Mais'));
+  testWidgets('operador não vê R\$ em Materiais nem Lançamentos e pode pedir reposição', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [organizacaoProvider.overrideWithValue(organizacaoAtual), hojeProvider.overrideWithValue(DateTime(2026, 11, 27, 15)), ...integracoes],
+        child: const PortalEmpresasApp(),
+      ),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Operação'));
+    await tester.tap(find.text('Marcos Lima'));
     await tester.pumpAndSettle();
 
     // Materiais: sem R$ e card Para repor abre modal com solicitação de compra
@@ -379,12 +398,34 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('operação: tocar em card da fila abre modal confortável sem overflow', (tester) async {
-    await abrirNoCelular(tester);
-    await tester.tap(find.text('Mais'));
+  testWidgets('operação: botão Filtrar abre modal e tocar em card da fila abre modal sem overflow', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [organizacaoProvider.overrideWithValue(organizacaoAtual), hojeProvider.overrideWithValue(DateTime(2026, 11, 27, 15)), ...integracoes],
+        child: const PortalEmpresasApp(),
+      ),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Operação'));
+    await tester.tap(find.text('Marcos Lima'));
     await tester.pumpAndSettle();
+
+    final botaoFiltrar = find.text('Filtrar');
+    await tester.ensureVisible(botaoFiltrar);
+    await tester.pumpAndSettle();
+    await tester.tap(botaoFiltrar);
+    await tester.pumpAndSettle();
+    expect(find.text('Filtrar tarefas'), findsOneWidget);
+    await tester.tap(find.text('Contagem e validade'));
+    await tester.pumpAndSettle();
+    expect(find.text('Limpar'), findsOneWidget);
+    await tester.tap(find.text('Limpar'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
 
     final cardContagem = find.text('Contagem do dia');
     if (cardContagem.evaluate().isNotEmpty) {
