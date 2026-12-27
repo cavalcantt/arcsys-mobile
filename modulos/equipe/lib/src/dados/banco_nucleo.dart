@@ -88,6 +88,7 @@ class BancoNucleo {
   int? _grupo;
   Set<ModuloId> _contratados = const {};
   final _filialPorNome = <String, int>{};
+  final _empresaDaFilial = <String, String>{};
   final _cargoPorPerfil = <String, int>{};
   final _funcionariosExistentes = <int>{};
   int? _primeiraEmpresaAtiva;
@@ -170,6 +171,12 @@ class BancoNucleo {
     _filialPorNome
       ..clear()
       ..addAll({for (final f in filiais) '${f['descricao']}': f['cod_filial'] as int});
+    _empresaDaFilial.clear();
+    for (final f in filiais) {
+      if (f['cod_empresa'] != null) {
+        _empresaDaFilial['${f['descricao']}'] = '${f['cod_empresa']}';
+      }
+    }
     _cargoPorPerfil.clear();
     for (final c in cargos) {
       _cargoPorPerfil.putIfAbsent('${c['perfil']}', () => c['cod_cargo'] as int);
@@ -215,7 +222,9 @@ class BancoNucleo {
                   nome: '${e['descricao']}',
                   cnpj: '${e['cnpj'] ?? ''}',
                   ramo: _ramoPorNome(e['ramo']),
-                  pontoApoio: filialNome[e['cod_filial']] ?? '',
+                  pontoApoio: (pontos.where((f) => f['cod_empresa'] == e['cod_empresa']).firstOrNull?['descricao'] as String?) ??
+                      filialNome[e['cod_filial']] ??
+                      '',
                   ativo: e['ativo'] != false,
                 ),
             ],
@@ -341,36 +350,54 @@ class BancoNucleo {
         }).eq('cod_grupo_empresa', g);
       });
 
-  void salvarFilial(String? nomeAtual, String nomeNovo) => _enfileirar(() async {
+  String? empresaDaFilial(String nomeFilial) => _empresaDaFilial[nomeFilial];
+
+  void salvarFilial(String? nomeAtual, String nomeNovo, {String? empresaCodigo}) => _enfileirar(() async {
         final g = _grupo;
         if (g == null) return;
         final limpo = nomeNovo.trim();
+        final codEmpresa = _num(empresaCodigo);
         if (nomeAtual != null && _filialPorNome.containsKey(nomeAtual)) {
           final cod = _filialPorNome[nomeAtual]!;
-          await _sb.schema('nucleo').from('filiais').update({'descricao': limpo}).eq('cod_filial', cod);
+          final alteracao = {
+            'descricao': limpo,
+            if (empresaCodigo != null) 'cod_empresa': codEmpresa,
+          };
+          await _sb.schema('nucleo').from('filiais').update(alteracao).eq('cod_filial', cod);
           _filialPorNome.remove(nomeAtual);
           _filialPorNome[limpo] = cod;
+          final empAnterior = _empresaDaFilial.remove(nomeAtual);
+          final empFinal = empresaCodigo ?? empAnterior;
+          if (empFinal != null) _empresaDaFilial[limpo] = empFinal;
           return;
         }
         final row = await _sb
             .schema('nucleo')
             .from('filiais')
-            .insert({'cod_grupo_empresa': g, 'descricao': limpo, 'ativo': true})
+            .insert({'cod_grupo_empresa': g, 'descricao': limpo, 'cod_empresa': codEmpresa, 'ativo': true})
             .select('cod_filial')
             .single();
         _filialPorNome[limpo] = row['cod_filial'] as int;
+        if (empresaCodigo != null) _empresaDaFilial[limpo] = empresaCodigo;
       });
 
   void salvarEmpresaGrupo(EmpresaGrupo e) => _enfileirar(() async {
         final g = _grupo;
         if (g == null) return;
-        final codFilial = _filialPorNome[e.pontoApoio];
-        final linha = {'descricao': e.nome.trim(), 'cnpj': e.cnpj.trim(), 'ramo': e.ramo.name, 'ativo': e.ativo, 'cod_filial': ?codFilial};
+        final linha = {'descricao': e.nome.trim(), 'cnpj': e.cnpj.trim(), 'ramo': e.ramo.name, 'ativo': e.ativo};
         final cod = _num(e.codigo);
         if (cod != null) {
           await _sb.schema('nucleo').from('empresas').update(linha).eq('cod_empresa', cod);
+          if (_primeiraEmpresaAtiva == null && e.ativo) _primeiraEmpresaAtiva = cod;
         } else {
-          await _sb.schema('nucleo').from('empresas').insert({'cod_grupo_empresa': g, ...linha});
+          final row = await _sb
+              .schema('nucleo')
+              .from('empresas')
+              .insert({'cod_grupo_empresa': g, ...linha})
+              .select('cod_empresa')
+              .single();
+          final novoCod = row['cod_empresa'] as int;
+          if (_primeiraEmpresaAtiva == null && e.ativo) _primeiraEmpresaAtiva = novoCod;
         }
       });
 }

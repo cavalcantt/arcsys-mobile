@@ -32,11 +32,21 @@ final moduloEquipe = DefinicaoModulo(
     construir: (_) => const ProfissionaisTela(),
   ),
   grupos: [
-    GrupoTelas('Empresas', [
+    GrupoTelas('Grupo', [
+      TelaModulo(
+        caminho: '/equipe/empresa',
+        titulo: 'Dados do grupo',
+        descricao: 'Logo, nome, CNPJ e contatos',
+        icone: Icons.storefront_outlined,
+        cargos: _gestao,
+        construir: (_) => const EmpresaTela(),
+      ),
+    ]),
+    GrupoTelas('Empresas e filiais', [
       TelaModulo(
         caminho: '/equipe/empresas',
         titulo: 'Empresas e filiais',
-        descricao: 'CNPJs e pontos de apoio do grupo',
+        descricao: 'Empresas do grupo e suas filiais',
         icone: Icons.business_outlined,
         cargos: _gestao,
         construir: (_) => const EmpresasNucleoTela(),
@@ -50,16 +60,6 @@ final moduloEquipe = DefinicaoModulo(
         icone: Icons.admin_panel_settings_outlined,
         cargos: _gestao,
         construir: (_) => const AcessosTela(),
-      ),
-    ]),
-    GrupoTelas('Empresa', [
-      TelaModulo(
-        caminho: '/equipe/empresa',
-        titulo: 'Dados da empresa',
-        descricao: 'Logo, nome, CNPJ e contatos',
-        icone: Icons.storefront_outlined,
-        cargos: _gestao,
-        construir: (_) => const EmpresaTela(),
       ),
     ]),
   ],

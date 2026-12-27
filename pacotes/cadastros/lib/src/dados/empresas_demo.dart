@@ -44,8 +44,8 @@ class EmpresasGrupoNotifier extends Notifier<GrupoEmpresas> {
   /// Troca tudo pelo que veio do banco.
   void substituir(GrupoEmpresas g) => state = g;
 
-  /// Cria ou renomeia uma filial (ponto de apoio).
-  void salvarFilial(String? nomeAtual, String nomeNovo) {
+  /// Cria ou renomeia uma filial vinculada opcionalmente a uma empresa.
+  void salvarFilial(String? nomeAtual, String nomeNovo, {String? empresaCodigo}) {
     final limpo = nomeNovo.trim();
     if (limpo.length < 2) throw ArgumentError('Informe o nome da filial.');
     if (state.pontosApoio.any((p) => p != nomeAtual && p.toLowerCase() == limpo.toLowerCase())) {
@@ -54,10 +54,23 @@ class EmpresasGrupoNotifier extends Notifier<GrupoEmpresas> {
     if (nomeAtual != null && state.pontosApoio.contains(nomeAtual)) {
       state = state.copyWith(
         pontosApoio: [for (final p in state.pontosApoio) p == nomeAtual ? limpo : p],
-        empresas: [for (final e in state.empresas) e.pontoApoio == nomeAtual ? e.copyWith(pontoApoio: limpo) : e],
+        empresas: [
+          for (final e in state.empresas)
+            if (e.pontoApoio == nomeAtual)
+              e.copyWith(pontoApoio: limpo)
+            else if (empresaCodigo != null && e.codigo == empresaCodigo && e.pontoApoio.isEmpty)
+              e.copyWith(pontoApoio: limpo)
+            else
+              e,
+        ],
       );
     } else {
-      state = state.copyWith(pontosApoio: [...state.pontosApoio, limpo]);
+      state = state.copyWith(
+        pontosApoio: [...state.pontosApoio, limpo],
+        empresas: empresaCodigo == null
+            ? state.empresas
+            : [for (final e in state.empresas) if (e.codigo == empresaCodigo && e.pontoApoio.isEmpty) e.copyWith(pontoApoio: limpo) else e],
+      );
     }
   }
 
@@ -67,7 +80,7 @@ class EmpresasGrupoNotifier extends Notifier<GrupoEmpresas> {
     final cnpj = e.cnpj.replaceAll(RegExp(r'\D'), '');
     if (cnpj.length != 14) throw ArgumentError('O CNPJ tem 14 números.');
     if (!RegrasCadastro.cnpjValido(cnpj)) throw ArgumentError('CNPJ inválido.');
-    if (state.pontosApoio.isNotEmpty && !state.pontosApoio.contains(e.pontoApoio)) throw ArgumentError('Escolha uma filial válida.');
+    if (e.pontoApoio.isNotEmpty && state.pontosApoio.isNotEmpty && !state.pontosApoio.contains(e.pontoApoio)) throw ArgumentError('Escolha uma filial válida.');
     if (state.empresas.any((o) => o.codigo != e.codigo && o.cnpj.replaceAll(RegExp(r'\D'), '') == cnpj)) throw ArgumentError('Já existe uma empresa com esse CNPJ.');
     final existe = state.empresas.any((o) => o.codigo == e.codigo);
     state = state.copyWith(empresas: existe ? [for (final o in state.empresas) o.codigo == e.codigo ? e : o] : [...state.empresas, e]);
