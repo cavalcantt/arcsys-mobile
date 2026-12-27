@@ -159,7 +159,7 @@ class BancoNucleo {
   Future<void> _carregar() async {
     final g = _grupo;
     if (g == null) return;
-    final grupoRow = await _sb.schema('nucleo').from('grupos_empresa').select('descricao, razao_social, cnpj, telefone, email, endereco').eq('cod_grupo_empresa', g).maybeSingle();
+    final grupoRow = await _sb.schema('nucleo').from('grupos_empresa').select('descricao, razao_social, cnpj, ramo, cidade, uf, telefone, email, endereco').eq('cod_grupo_empresa', g).maybeSingle();
     final [filiais, empresas, cargos, funcs, excecoes, telas] = await Future.wait<List<LinhaNucleo>>([
       _tudo('filiais', ordem: 'cod_filial'),
       _tudo('empresas', ordem: 'cod_empresa'),
@@ -199,14 +199,14 @@ class BancoNucleo {
       ref.read(empresaEditadaProvider.notifier).salvar(
             Organizacao(
               nome: '${grupoRow['descricao'] ?? atual.nome}',
-              uf: atual.uf,
+              uf: (grupoRow['uf'] as String?) ?? atual.uf,
               modulosContratados: _contratados.isEmpty ? atual.modulosContratados : _contratados,
               corPrincipal: atual.corPrincipal,
               tipo: atual.tipo,
               brasao: atual.brasao,
               logo: atual.logo,
-              cidade: atual.cidade,
-              ramo: atual.ramo,
+              cidade: (grupoRow['cidade'] as String?) ?? atual.cidade,
+              ramo: (grupoRow['ramo'] as String?) ?? atual.ramo,
               razaoSocial: grupoRow['razao_social'] as String?,
               cnpj: grupoRow['cnpj'] as String?,
               telefone: grupoRow['telefone'] as String?,
@@ -354,6 +354,9 @@ class BancoNucleo {
           'descricao': org.nome.trim(),
           'razao_social': org.razaoSocial,
           'cnpj': org.cnpj,
+          'ramo': org.ramo,
+          'cidade': org.cidade,
+          'uf': org.uf,
           'telefone': org.telefone,
           'email': org.email,
           'endereco': org.endereco,
