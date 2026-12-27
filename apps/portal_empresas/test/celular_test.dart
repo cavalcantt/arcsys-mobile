@@ -443,4 +443,33 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  testWidgets('núcleo: Quem vê o quê alterna entre Por cargo e Por profissional sem overflow', (tester) async {
+    await abrirNoCelular(tester);
+    final ctx = tester.element(find.byType(Scaffold).first);
+    GoRouter.of(ctx).go('/equipe/acessos');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Por cargo'), findsOneWidget);
+    expect(find.text('Por profissional'), findsOneWidget);
+    await tester.tap(find.text('Por profissional'));
+    await tester.pumpAndSettle();
+    expect(find.text('Profissional'), findsOneWidget);
+    expect(find.text('Segue o padrão do cargo'), findsOneWidget);
+
+    final primeiroSwitch = find.byType(SwitchListTile).first;
+    await tester.ensureVisible(primeiroSwitch);
+    await tester.pumpAndSettle();
+    await tester.tap(primeiroSwitch);
+    await tester.pumpAndSettle();
+    expect(find.text('Voltar ao padrão'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.drag(find.byType(ListView).first, const Offset(0, 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Voltar ao padrão'));
+    await tester.pumpAndSettle();
+    expect(find.text('Segue o padrão do cargo'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

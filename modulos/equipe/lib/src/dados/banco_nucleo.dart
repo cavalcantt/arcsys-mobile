@@ -254,6 +254,7 @@ class BancoNucleo {
         .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'nucleo', table: 'empresas', filter: filtro, callback: aoMudar)
         .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'nucleo', table: 'filiais', filter: filtro, callback: aoMudar)
         .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'nucleo', table: 'telas', filter: filtro, callback: aoMudar)
+        .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'nucleo', table: 'funcionarios_telas', filter: filtro, callback: aoMudar)
         .subscribe();
   }
 
