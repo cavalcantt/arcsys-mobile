@@ -97,6 +97,30 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
     );
   }
 
+  Future<void> _confirmarExclusaoFilial(String nome) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Excluir $nome?'),
+        content: const Text('A exclusão é definitiva. Se a filial já possuir vínculos no sistema, desative-a para manter o histórico.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Cores.perigo),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Excluir filial'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    ref.read(empresasGrupoProvider.notifier).excluirFilial(nome);
+    if (ref.read(bancoNucleoAtivoProvider)) {
+      ref.read(bancoNucleoProvider).excluirFilial(nome);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Filial excluída.')));
+  }
+
   Future<void> _abrirFilial({String? atual}) {
     final grupo = ref.read(empresasGrupoProvider);
     final empresas = grupo.empresas;
@@ -108,6 +132,7 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
         '';
     final detalhes = atual != null ? banco.detalhesDaFilial(atual) : null;
     var empresaCodigo = empInicial;
+    var ativo = atual != null ? banco.filialAtiva(atual) : true;
     final nome = TextEditingController(text: atual);
     final razao = TextEditingController(text: detalhes?.razaoSocial);
     final cnpj = TextEditingController(text: detalhes?.cnpj);
@@ -118,7 +143,7 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
       titulo: atual == null ? 'Nova filial' : 'Editar filial',
       subtitulo: 'Unidade vinculada a uma empresa do grupo',
       sucesso: atual == null ? 'Filial criada.' : 'Filial atualizada.',
-      campos: (_, set) => Column(
+      campos: (ctx, set) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DropdownButtonFormField<String>(
@@ -151,6 +176,23 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
             controller: endereco,
             decoration: const InputDecoration(labelText: 'Endereço (opcional)', hintText: 'Ex.: Av. Prestes Maia, 32 — Boa Vista'),
           ),
+          if (atual != null) ...[
+            const SizedBox(height: Espaco.p),
+            InterruptorAtivo(ativo: ativo, aoMudar: (v) => set(() => ativo = v)),
+            const SizedBox(height: Espaco.p),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: Cores.perigo),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _confirmarExclusaoFilial(atual);
+                },
+                icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                label: const Text('Excluir filial'),
+              ),
+            ),
+          ],
         ],
       ),
       salvar: () => tentar(() {
@@ -171,6 +213,7 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
                 razaoSocial: razao.text.trim(),
                 cnpj: cnpjLimpo,
                 endereco: endereco.text.trim(),
+                ativo: ativo,
               );
         }
       }),
@@ -269,11 +312,14 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
                   runSpacing: Espaco.p,
                   children: [
                     for (final f in grupo.pontosApoio)
-                      ActionChip(
-                        avatar: const Icon(Icons.location_on_outlined, size: 16),
-                        label: Text(f),
-                        onPressed: grupo.empresas.isEmpty ? null : () => _abrirFilial(atual: f),
-                      ),
+                      () {
+                        final ativa = ref.read(bancoNucleoProvider).filialAtiva(f);
+                        return ActionChip(
+                          avatar: Icon(Icons.location_on_outlined, size: 16, color: ativa ? null : Cores.textoFraco),
+                          label: Text(ativa ? f : '$f (inativa)'),
+                          onPressed: grupo.empresas.isEmpty ? null : () => _abrirFilial(atual: f),
+                        );
+                      }(),
                   ],
                 ),
         ),

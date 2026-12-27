@@ -74,6 +74,14 @@ class EmpresasGrupoNotifier extends Notifier<GrupoEmpresas> {
     }
   }
 
+  /// Remove uma filial da lista e limpa referências nas empresas.
+  void excluirFilial(String nome) {
+    state = state.copyWith(
+      pontosApoio: [for (final p in state.pontosApoio) if (p != nome) p],
+      empresas: [for (final e in state.empresas) e.pontoApoio == nome ? e.copyWith(pontoApoio: '') : e],
+    );
+  }
+
   /// Nova ou alterada. Nome e CNPJ válido obrigatórios; CNPJ sem repetir.
   void salvar(EmpresaGrupo e) {
     if (e.nome.trim().length < 3) throw ArgumentError('Informe o nome da empresa.');

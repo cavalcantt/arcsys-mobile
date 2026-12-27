@@ -89,6 +89,7 @@ class BancoNucleo {
   Set<ModuloId> _contratados = const {};
   final _filialPorNome = <String, int>{};
   final _empresaDaFilial = <String, String>{};
+  final _ativoFilial = <String, bool>{};
   final _detalhesFilial = <String, ({String? razaoSocial, String? cnpj, String? endereco})>{};
   final _cargoPorPerfil = <String, int>{};
   final _funcionariosExistentes = <int>{};
@@ -173,12 +174,14 @@ class BancoNucleo {
       ..clear()
       ..addAll({for (final f in filiais) '${f['descricao']}': f['cod_filial'] as int});
     _empresaDaFilial.clear();
+    _ativoFilial.clear();
     _detalhesFilial.clear();
     for (final f in filiais) {
       final nomeF = '${f['descricao']}';
       if (f['cod_empresa'] != null) {
         _empresaDaFilial[nomeF] = '${f['cod_empresa']}';
       }
+      _ativoFilial[nomeF] = f['ativo'] != false;
       _detalhesFilial[nomeF] = (
         razaoSocial: f['razao_social'] as String?,
         cnpj: f['cnpj'] as String?,
@@ -364,6 +367,7 @@ class BancoNucleo {
       });
 
   String? empresaDaFilial(String nomeFilial) => _empresaDaFilial[nomeFilial];
+  bool filialAtiva(String nomeFilial) => _ativoFilial[nomeFilial] ?? true;
   ({String? razaoSocial, String? cnpj, String? endereco})? detalhesDaFilial(String nomeFilial) => _detalhesFilial[nomeFilial];
 
   void salvarFilial(
@@ -373,6 +377,7 @@ class BancoNucleo {
     String? razaoSocial,
     String? cnpj,
     String? endereco,
+    bool? ativo,
   }) =>
       _enfileirar(() async {
         final g = _grupo;
@@ -383,6 +388,7 @@ class BancoNucleo {
           'razao_social': (razaoSocial ?? '').trim().isEmpty ? null : razaoSocial!.trim(),
           'cnpj': (cnpj ?? '').trim().isEmpty ? null : cnpj!.trim(),
           'endereco': (endereco ?? '').trim().isEmpty ? null : endereco!.trim(),
+          'ativo': ?ativo,
         };
         if (nomeAtual != null && _filialPorNome.containsKey(nomeAtual)) {
           final cod = _filialPorNome[nomeAtual]!;
@@ -397,27 +403,54 @@ class BancoNucleo {
           final empAnterior = _empresaDaFilial.remove(nomeAtual);
           final empFinal = empresaCodigo ?? empAnterior;
           if (empFinal != null) _empresaDaFilial[limpo] = empFinal;
+          final ativoAnterior = _ativoFilial.remove(nomeAtual) ?? true;
+          _ativoFilial[limpo] = ativo ?? ativoAnterior;
           _detalhesFilial.remove(nomeAtual);
           _detalhesFilial[limpo] = (
-            razaoSocial: extras['razao_social'],
-            cnpj: extras['cnpj'],
-            endereco: extras['endereco'],
+            razaoSocial: extras['razao_social'] as String?,
+            cnpj: extras['cnpj'] as String?,
+            endereco: extras['endereco'] as String?,
           );
           return;
         }
         final row = await _sb
             .schema('nucleo')
             .from('filiais')
-            .insert({'cod_grupo_empresa': g, 'descricao': limpo, 'cod_empresa': codEmpresa, ...extras, 'ativo': true})
+            .insert({'cod_grupo_empresa': g, 'descricao': limpo, 'cod_empresa': codEmpresa, 'ativo': ativo ?? true, ...extras})
             .select('cod_filial')
             .single();
         _filialPorNome[limpo] = row['cod_filial'] as int;
         if (empresaCodigo != null) _empresaDaFilial[limpo] = empresaCodigo;
+        _ativoFilial[limpo] = ativo ?? true;
         _detalhesFilial[limpo] = (
-          razaoSocial: extras['razao_social'],
-          cnpj: extras['cnpj'],
-          endereco: extras['endereco'],
+          razaoSocial: extras['razao_social'] as String?,
+          cnpj: extras['cnpj'] as String?,
+          endereco: extras['endereco'] as String?,
         );
+      });
+
+  void alternarFilial(String nome, bool ativo) => _enfileirar(() async {
+        final cod = _filialPorNome[nome];
+        if (cod == null) return;
+        await _sb.schema('nucleo').from('filiais').update({'ativo': ativo}).eq('cod_filial', cod);
+        _ativoFilial[nome] = ativo;
+      });
+
+  void excluirFilial(String nome) => _enfileirar(() async {
+        final cod = _filialPorNome[nome];
+        if (cod == null) return;
+        try {
+          await _sb.schema('nucleo').from('filiais').delete().eq('cod_filial', cod);
+          _filialPorNome.remove(nome);
+          _empresaDaFilial.remove(nome);
+          _ativoFilial.remove(nome);
+          _detalhesFilial.remove(nome);
+        } on PostgrestException catch (e) {
+          if (e.code == '23503') {
+            throw StateError('Esta filial já possui vínculos no sistema e não pode ser excluída. Desative-a.');
+          }
+          rethrow;
+        }
       });
 
   void salvarEmpresaGrupo(EmpresaGrupo e) => _enfileirar(() async {
