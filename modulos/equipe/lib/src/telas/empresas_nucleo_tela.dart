@@ -10,9 +10,9 @@ class EmpresasNucleoTela extends ConsumerStatefulWidget {
   const EmpresasNucleoTela({super.key});
 
   static const passos = [
-    PassoAjuda(titulo: 'Empresas e filiais', texto: 'Primeiro cadastre a empresa (CNPJ) dentro do grupo, depois vincule as filiais dela.'),
-    PassoAjuda(alvo: 'empresas', titulo: 'Empresas', texto: 'Cada empresa tem CNPJ válido e ramo de atuação.'),
-    PassoAjuda(alvo: 'filiais', titulo: 'Filiais', texto: 'Toque em uma filial para editar ou em "Nova filial" para vincular uma unidade à empresa.'),
+    PassoAjuda(titulo: 'Empresas e filiais', texto: 'Primeiro cadastre a empresa (CNPJ) dentro do grupo, depois vincule as filiais dela. O nome de exibição é o que aparece no sistema; a razão social fica para notas e fiscal.'),
+    PassoAjuda(alvo: 'empresas', titulo: 'Empresas', texto: 'Cada empresa tem nome de exibição, razão social opcional, CNPJ válido e ramo.'),
+    PassoAjuda(alvo: 'filiais', titulo: 'Filiais', texto: 'Toque em uma filial para editar ou em "Nova filial" para vincular uma unidade à empresa (com CNPJ e endereço opcionais).'),
   ];
 
   @override
@@ -26,14 +26,16 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
   Future<void> _abrirEmpresa({EmpresaGrupo? editar}) {
     final notifier = ref.read(empresasGrupoProvider.notifier);
     final nome = TextEditingController(text: editar?.nome);
+    final razao = TextEditingController(text: editar?.razaoSocial);
     final cnpj = TextEditingController(text: editar?.cnpj);
+    final endereco = TextEditingController(text: editar?.endereco);
     var ramo = editar?.ramo ?? RamoEmpresa.outro;
     var ativo = editar?.ativo ?? true;
 
     return abrirFormularioSimples(
       context,
       titulo: editar == null ? 'Nova empresa' : 'Editar ${editar.nome}',
-      subtitulo: editar == null ? 'Cadastre a empresa (CNPJ) do grupo' : editar.cnpj,
+      subtitulo: editar == null ? 'Nome de exibição e dados fiscais (NF-e)' : editar.cnpj,
       sucesso: editar == null ? 'Empresa cadastrada.' : 'Empresa atualizada.',
       campos: (_, set) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -41,7 +43,13 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
           TextField(
             controller: nome,
             textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(labelText: 'Nome da empresa', hintText: 'Ex.: Clínica Santa Rita'),
+            decoration: const InputDecoration(labelText: 'Nome de exibição', hintText: 'Ex.: Santa Rita Saúde, Funerária Cardassi'),
+          ),
+          const SizedBox(height: Espaco.m),
+          TextField(
+            controller: razao,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(labelText: 'Razão social (fiscal / NF-e, opcional)', hintText: 'Ex.: AJMM Administradora de Serviços Ltda.'),
           ),
           const SizedBox(height: Espaco.m),
           TextField(
@@ -57,6 +65,11 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
             items: [for (final r in RamoEmpresa.values) DropdownMenuItem(value: r, child: Text(r.rotulo))],
             onChanged: (v) => set(() => ramo = v ?? ramo),
           ),
+          const SizedBox(height: Espaco.m),
+          TextField(
+            controller: endereco,
+            decoration: const InputDecoration(labelText: 'Endereço (opcional)', hintText: 'Ex.: Rua Bahia, 271 — Vila Mendonça'),
+          ),
           if (editar != null) ...[
             const SizedBox(height: Espaco.p),
             InterruptorAtivo(ativo: ativo, aoMudar: (v) => set(() => ativo = v)),
@@ -64,11 +77,15 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
         ],
       ),
       salvar: () => tentar(() {
+        final razaoLimpa = razao.text.trim();
+        final endLimpo = endereco.text.trim();
         final empresa = EmpresaGrupo(
           codigo: editar?.codigo ?? notifier.proximoCodigo(),
           nome: nome.text.trim(),
+          razaoSocial: razaoLimpa.isEmpty ? null : razaoLimpa,
           cnpj: cnpj.text.trim(),
           ramo: ramo,
+          endereco: endLimpo.isEmpty ? null : endLimpo,
           pontoApoio: editar?.pontoApoio ?? '',
           ativo: ativo,
         );
@@ -89,8 +106,12 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
     final empInicial = (atual != null ? banco.empresaDaFilial(atual) : null) ??
         empresasLista.firstOrNull?.codigo ??
         '';
+    final detalhes = atual != null ? banco.detalhesDaFilial(atual) : null;
     var empresaCodigo = empInicial;
     final nome = TextEditingController(text: atual);
+    final razao = TextEditingController(text: detalhes?.razaoSocial);
+    final cnpj = TextEditingController(text: detalhes?.cnpj);
+    final endereco = TextEditingController(text: detalhes?.endereco);
 
     return abrirFormularioSimples(
       context,
@@ -111,16 +132,46 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
           TextField(
             controller: nome,
             textCapitalization: TextCapitalization.words,
-            decoration: const InputDecoration(labelText: 'Nome da filial', hintText: 'Ex.: Filial 1 Clínica Santa Rita Araçatuba'),
+            decoration: const InputDecoration(labelText: 'Nome de exibição da filial', hintText: 'Ex.: Filial 1 · Av. Prestes Maia'),
+          ),
+          const SizedBox(height: Espaco.m),
+          TextField(
+            controller: razao,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(labelText: 'Razão social (fiscal / NF-e, opcional)', hintText: 'Ex.: ICAL Serviços Administrativos Ltda.'),
+          ),
+          const SizedBox(height: Espaco.m),
+          TextField(
+            controller: cnpj,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'CNPJ da filial (opcional)', hintText: '00.000.000/0000-00'),
+          ),
+          const SizedBox(height: Espaco.m),
+          TextField(
+            controller: endereco,
+            decoration: const InputDecoration(labelText: 'Endereço (opcional)', hintText: 'Ex.: Av. Prestes Maia, 32 — Boa Vista'),
           ),
         ],
       ),
       salvar: () => tentar(() {
         if (empresaCodigo.isEmpty) throw ArgumentError('Cadastre uma empresa antes de criar a filial.');
+        final cnpjLimpo = cnpj.text.trim();
+        if (cnpjLimpo.isNotEmpty) {
+          final digitos = cnpjLimpo.replaceAll(RegExp(r'\D'), '');
+          if (digitos.length != 14) throw ArgumentError('O CNPJ tem 14 números.');
+          if (!RegrasCadastro.cnpjValido(digitos)) throw ArgumentError('CNPJ inválido.');
+        }
         final novo = nome.text.trim();
         ref.read(empresasGrupoProvider.notifier).salvarFilial(atual, novo, empresaCodigo: empresaCodigo);
         if (ref.read(bancoNucleoAtivoProvider)) {
-          ref.read(bancoNucleoProvider).salvarFilial(atual, novo, empresaCodigo: empresaCodigo);
+          ref.read(bancoNucleoProvider).salvarFilial(
+                atual,
+                novo,
+                empresaCodigo: empresaCodigo,
+                razaoSocial: razao.text.trim(),
+                cnpj: cnpjLimpo,
+                endereco: endereco.text.trim(),
+              );
         }
       }),
     );
@@ -136,7 +187,7 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
     final empresas = [
       for (final e in grupo.empresas)
         if ((_filtro == 0 || (_filtro == 1 ? e.ativo : !e.ativo)) &&
-            (q.isEmpty || RegrasCadastro.normalizar('${e.nome} ${e.cnpj} ${e.pontoApoio} ${e.ramo.rotulo}').contains(q)))
+            (q.isEmpty || RegrasCadastro.normalizar('${e.nome} ${e.razaoSocial ?? ''} ${e.cnpj} ${e.pontoApoio} ${e.ramo.rotulo}').contains(q)))
           e,
     ];
 
@@ -159,7 +210,7 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
             const SizedBox(height: Espaco.m),
             TextField(
               onChanged: (v) => setState(() => _busca = v),
-              decoration: const InputDecoration(hintText: 'Buscar empresa, CNPJ ou filial', prefixIcon: Icon(Icons.search_rounded)),
+              decoration: const InputDecoration(hintText: 'Buscar empresa, razão social, CNPJ ou filial', prefixIcon: Icon(Icons.search_rounded)),
             ),
             const SizedBox(height: Espaco.p),
             Wrap(
@@ -172,7 +223,7 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
             ),
             const SizedBox(height: Espaco.m),
             if (empresas.isEmpty)
-              const EstadoVazio(titulo: 'Nenhuma empresa encontrada', texto: 'Cadastre a primeira empresa do grupo (ex.: Clínica Santa Rita).', icone: Icons.business_outlined)
+              const EstadoVazio(titulo: 'Nenhuma empresa encontrada', texto: 'Cadastre a primeira empresa do grupo (ex.: Santa Rita Saúde).', icone: Icons.business_outlined)
             else
               for (final e in empresas)
                 Padding(
@@ -185,7 +236,11 @@ class _EmpresasNucleoTelaState extends ConsumerState<EmpresasNucleoTela> {
                       child: Icon(Icons.business_rounded, size: 20, color: e.ativo ? cor : Cores.textoFraco),
                     ),
                     titulo: e.nome,
-                    subtitulo: '${e.cnpj}${e.pontoApoio.isEmpty ? '' : '\n${e.pontoApoio}'}',
+                    subtitulo: [
+                      e.cnpj,
+                      if ((e.razaoSocial ?? '').trim().isNotEmpty && e.razaoSocial!.trim().toLowerCase() != e.nome.trim().toLowerCase()) e.razaoSocial!.trim(),
+                      if (e.pontoApoio.isNotEmpty) e.pontoApoio,
+                    ].join('\n'),
                     etiquetas: [
                       Etiqueta(e.ramo.rotulo, cor: Cores.textoSuave),
                       if (!e.ativo) const Etiqueta('Inativa', cor: Cores.textoFraco),

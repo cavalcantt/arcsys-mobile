@@ -20,19 +20,46 @@ enum RamoEmpresa {
 /// [pontoApoio] é a filial que atende a empresa (onde fica o estoque dela).
 @immutable
 class EmpresaGrupo {
-  const EmpresaGrupo({required this.codigo, required this.nome, required this.cnpj, required this.ramo, required this.pontoApoio, this.ativo = true});
+  const EmpresaGrupo({
+    required this.codigo,
+    required this.nome,
+    this.razaoSocial,
+    required this.cnpj,
+    required this.ramo,
+    this.endereco,
+    required this.pontoApoio,
+    this.ativo = true,
+  });
 
   final String codigo;
   final String nome;
+  final String? razaoSocial;
   final String cnpj;
   final RamoEmpresa ramo;
+  final String? endereco;
   final String pontoApoio;
   final bool ativo;
 
   String get rotulo => '$nome · $cnpj';
 
-  EmpresaGrupo copyWith({String? nome, String? cnpj, RamoEmpresa? ramo, String? pontoApoio, bool? ativo}) =>
-      EmpresaGrupo(codigo: codigo, nome: nome ?? this.nome, cnpj: cnpj ?? this.cnpj, ramo: ramo ?? this.ramo, pontoApoio: pontoApoio ?? this.pontoApoio, ativo: ativo ?? this.ativo);
+  EmpresaGrupo copyWith({
+    String? nome,
+    String? razaoSocial,
+    String? cnpj,
+    RamoEmpresa? ramo,
+    String? endereco,
+    String? pontoApoio,
+    bool? ativo,
+  }) => EmpresaGrupo(
+    codigo: codigo,
+    nome: nome ?? this.nome,
+    razaoSocial: razaoSocial ?? this.razaoSocial,
+    cnpj: cnpj ?? this.cnpj,
+    ramo: ramo ?? this.ramo,
+    endereco: endereco ?? this.endereco,
+    pontoApoio: pontoApoio ?? this.pontoApoio,
+    ativo: ativo ?? this.ativo,
+  );
 }
 
 /// Pessoa que retira material no almoxarifado (não precisa ter login).

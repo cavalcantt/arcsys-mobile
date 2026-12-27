@@ -89,6 +89,7 @@ class BancoNucleo {
   Set<ModuloId> _contratados = const {};
   final _filialPorNome = <String, int>{};
   final _empresaDaFilial = <String, String>{};
+  final _detalhesFilial = <String, ({String? razaoSocial, String? cnpj, String? endereco})>{};
   final _cargoPorPerfil = <String, int>{};
   final _funcionariosExistentes = <int>{};
   int? _primeiraEmpresaAtiva;
@@ -172,10 +173,17 @@ class BancoNucleo {
       ..clear()
       ..addAll({for (final f in filiais) '${f['descricao']}': f['cod_filial'] as int});
     _empresaDaFilial.clear();
+    _detalhesFilial.clear();
     for (final f in filiais) {
+      final nomeF = '${f['descricao']}';
       if (f['cod_empresa'] != null) {
-        _empresaDaFilial['${f['descricao']}'] = '${f['cod_empresa']}';
+        _empresaDaFilial[nomeF] = '${f['cod_empresa']}';
       }
+      _detalhesFilial[nomeF] = (
+        razaoSocial: f['razao_social'] as String?,
+        cnpj: f['cnpj'] as String?,
+        endereco: f['endereco'] as String?,
+      );
     }
     _cargoPorPerfil.clear();
     for (final c in cargos) {
@@ -220,8 +228,10 @@ class BancoNucleo {
                 EmpresaGrupo(
                   codigo: '${e['cod_empresa']}',
                   nome: '${e['descricao']}',
+                  razaoSocial: e['razao_social'] as String?,
                   cnpj: '${e['cnpj'] ?? ''}',
                   ramo: _ramoPorNome(e['ramo']),
+                  endereco: e['endereco'] as String?,
                   pontoApoio: (pontos.where((f) => f['cod_empresa'] == e['cod_empresa']).firstOrNull?['descricao'] as String?) ??
                       filialNome[e['cod_filial']] ??
                       '',
@@ -351,17 +361,32 @@ class BancoNucleo {
       });
 
   String? empresaDaFilial(String nomeFilial) => _empresaDaFilial[nomeFilial];
+  ({String? razaoSocial, String? cnpj, String? endereco})? detalhesDaFilial(String nomeFilial) => _detalhesFilial[nomeFilial];
 
-  void salvarFilial(String? nomeAtual, String nomeNovo, {String? empresaCodigo}) => _enfileirar(() async {
+  void salvarFilial(
+    String? nomeAtual,
+    String nomeNovo, {
+    String? empresaCodigo,
+    String? razaoSocial,
+    String? cnpj,
+    String? endereco,
+  }) =>
+      _enfileirar(() async {
         final g = _grupo;
         if (g == null) return;
         final limpo = nomeNovo.trim();
         final codEmpresa = _num(empresaCodigo);
+        final extras = {
+          'razao_social': (razaoSocial ?? '').trim().isEmpty ? null : razaoSocial!.trim(),
+          'cnpj': (cnpj ?? '').trim().isEmpty ? null : cnpj!.trim(),
+          'endereco': (endereco ?? '').trim().isEmpty ? null : endereco!.trim(),
+        };
         if (nomeAtual != null && _filialPorNome.containsKey(nomeAtual)) {
           final cod = _filialPorNome[nomeAtual]!;
           final alteracao = {
             'descricao': limpo,
             if (empresaCodigo != null) 'cod_empresa': codEmpresa,
+            ...extras,
           };
           await _sb.schema('nucleo').from('filiais').update(alteracao).eq('cod_filial', cod);
           _filialPorNome.remove(nomeAtual);
@@ -369,22 +394,42 @@ class BancoNucleo {
           final empAnterior = _empresaDaFilial.remove(nomeAtual);
           final empFinal = empresaCodigo ?? empAnterior;
           if (empFinal != null) _empresaDaFilial[limpo] = empFinal;
+          _detalhesFilial.remove(nomeAtual);
+          _detalhesFilial[limpo] = (
+            razaoSocial: extras['razao_social'],
+            cnpj: extras['cnpj'],
+            endereco: extras['endereco'],
+          );
           return;
         }
         final row = await _sb
             .schema('nucleo')
             .from('filiais')
-            .insert({'cod_grupo_empresa': g, 'descricao': limpo, 'cod_empresa': codEmpresa, 'ativo': true})
+            .insert({'cod_grupo_empresa': g, 'descricao': limpo, 'cod_empresa': codEmpresa, ...extras, 'ativo': true})
             .select('cod_filial')
             .single();
         _filialPorNome[limpo] = row['cod_filial'] as int;
         if (empresaCodigo != null) _empresaDaFilial[limpo] = empresaCodigo;
+        _detalhesFilial[limpo] = (
+          razaoSocial: extras['razao_social'],
+          cnpj: extras['cnpj'],
+          endereco: extras['endereco'],
+        );
       });
 
   void salvarEmpresaGrupo(EmpresaGrupo e) => _enfileirar(() async {
         final g = _grupo;
         if (g == null) return;
-        final linha = {'descricao': e.nome.trim(), 'cnpj': e.cnpj.trim(), 'ramo': e.ramo.name, 'ativo': e.ativo};
+        final razao = (e.razaoSocial ?? '').trim();
+        final end = (e.endereco ?? '').trim();
+        final linha = {
+          'descricao': e.nome.trim(),
+          'razao_social': razao.isEmpty ? null : razao,
+          'cnpj': e.cnpj.trim(),
+          'ramo': e.ramo.name,
+          'endereco': end.isEmpty ? null : end,
+          'ativo': e.ativo,
+        };
         final cod = _num(e.codigo);
         if (cod != null) {
           await _sb.schema('nucleo').from('empresas').update(linha).eq('cod_empresa', cod);
