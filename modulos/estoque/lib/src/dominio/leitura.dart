@@ -99,6 +99,24 @@ class ProdutoNovo extends ResultadoCodigo {
   final String gtin;
 }
 
+/// Categoria lida pela etiqueta QR (`CAT:<codigo>`).
+class CategoriaEncontrada extends ResultadoCodigo {
+  const CategoriaEncontrada(super.bruto, this.categoria);
+  final CategoriaItem categoria;
+}
+
+/// Setor / centro de custo lido pela etiqueta QR (`SETOR:<codigo>`).
+class SetorEncontrado extends ResultadoCodigo {
+  const SetorEncontrado(super.bruto, this.setor);
+  final Setor setor;
+}
+
+/// Crachá lido pelo link do balcão (`/estoque/balcao?pessoa=<cod>`).
+class CrachaEncontrado extends ResultadoCodigo {
+  const CrachaEncontrado(super.bruto, this.pessoa);
+  final String pessoa;
+}
+
 /// Código que o sistema não reconhece.
 class CodigoDesconhecido extends ResultadoCodigo {
   const CodigoDesconhecido(super.bruto);
@@ -110,6 +128,12 @@ abstract final class Leitura {
 
   /// Conteúdo do QR da etiqueta da prateleira.
   static String qrEndereco(String local, String endereco) => 'END:$local:$endereco';
+
+  /// Conteúdo do QR da etiqueta da categoria.
+  static String qrCategoria(String codigo) => 'CAT:$codigo';
+
+  /// Conteúdo do QR do centro de custo / setor.
+  static String qrSetor(String codigo) => 'SETOR:$codigo';
 
   /// Conteúdo do QR da etiqueta do lote (impressa no portal web).
   static String qrLote(String item, String lote) => 'LOTE:$item:$lote';
@@ -132,8 +156,34 @@ abstract final class Leitura {
 
   static ResultadoCodigo interpretar(String bruto, Cadastros cad) {
     final c = bruto.trim();
-    final placa = RegExp(r'/i/([A-Za-z0-9-]+)/?$').firstMatch(c);
+    if (c.startsWith('http://') || c.startsWith('https://') || c.startsWith('/estoque/leitor?') || c.startsWith('/estoque/balcao?')) {
+      final uri = Uri.tryParse(c);
+      if (uri != null) {
+        final caminho = uri.path.replaceFirst(RegExp(r'/$'), '');
+        final q = uri.queryParameters['q']?.trim();
+        if (caminho.endsWith('/estoque/leitor') && q != null && q.isNotEmpty && q != c) {
+          return interpretar(q, cad);
+        }
+        final pessoa = uri.queryParameters['pessoa']?.trim();
+        if (caminho.endsWith('/estoque/balcao') && pessoa != null && pessoa.isNotEmpty) {
+          return CrachaEncontrado(c, pessoa);
+        }
+      }
+    }
+    final placa = RegExp(r'/i/([A-Za-z0-9_-]+)/?(?:[?#].*)?$').firstMatch(c);
     if (placa != null) return PlacaLida(c, placa.group(1)!.toUpperCase());
+    final cat = RegExp(r'^CAT:([A-Za-z0-9_-]+)$', caseSensitive: false).firstMatch(c);
+    if (cat != null) {
+      final valor = cat.group(1)!.trim();
+      final achada = cad.categorias.where((x) => x.codigo == valor || x.prefixo.toUpperCase() == valor.toUpperCase()).firstOrNull;
+      return achada == null ? CodigoDesconhecido(c) : CategoriaEncontrada(c, achada);
+    }
+    final setor = RegExp(r'^SETOR:([A-Za-z0-9_-]+)$', caseSensitive: false).firstMatch(c);
+    if (setor != null) {
+      final valor = setor.group(1)!.trim().toLowerCase();
+      final achado = cad.setores.where((s) => s.codigo.toLowerCase() == valor).firstOrNull;
+      return achado == null ? CodigoDesconhecido(c) : SetorEncontrado(c, achado);
+    }
     final item = RegExp(r'^ITEM:([A-Za-z0-9_-]+)$', caseSensitive: false).firstMatch(c);
     if (item != null) {
       final i = _acharItem(cad, item.group(1)!);

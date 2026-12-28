@@ -12,13 +12,15 @@ final acoesPlacaProvider = Provider<List<AcaoPlaca>>((ref) => const []);
 /// No navegador, é o próprio endereço aberto; no build dá para fixar com
 /// `--dart-define=URL_PLACAS=https://...`.
 const _urlFixa = String.fromEnvironment('URL_PLACAS');
-final urlBasePlacasProvider = Provider<String>((ref) => _urlFixa.isNotEmpty ? _urlFixa : (kIsWeb ? Uri.base.origin : 'https://arcsys-portal.web.app'));
+final urlBasePlacasProvider = Provider<String>((ref) => _urlFixa.isNotEmpty ? _urlFixa : (kIsWeb ? Uri.base.origin : 'https://arcsys-mobile.web.app'));
 
 /// Com login, a placa é lida no banco (nucleo.abrir_etiqueta_pelo_codigo),
 /// que registra quem leu e devolve o que ela abre. O app liga
 /// (`overrideWith`) quando o banco está ativo; nulo = demonstração.
 typedef PlacaAberta = ({String acao, String local, String? endereco, String? categoria, String? familia, String? item, String? nomeDoFiltro});
 final abrirPlacaNoBancoProvider = Provider<Future<PlacaAberta> Function(String codigo)?>((ref) => null);
+final salvarPlacaNoBancoProvider = Provider<void Function(Placa placa)? >((ref) => null);
+final excluirPlacaNoBancoProvider = Provider<void Function(String codigo)? >((ref) => null);
 
 final placasProvider = NotifierProvider<PlacasNotifier, List<Placa>>(PlacasNotifier.new);
 
@@ -54,17 +56,32 @@ class PlacasNotifier extends Notifier<List<Placa>> {
     return a;
   }
 
-  Placa criar({required String acao, required String local, String? endereco, String? nome}) {
+  void substituir(List<Placa> lista) => state = [...lista];
+
+  Placa criar({String? codigo, required String acao, required String local, String? endereco, String? nome, String? categoria, String? familia, String? item, String? nomeDoFiltro}) {
     final a = _acao(acao);
+    final bruto = codigo?.trim().toUpperCase() ?? '';
+    if (bruto.isNotEmpty && !RegExp(r'^[A-Z0-9][A-Z0-9_-]{0,19}$').hasMatch(bruto)) {
+      throw ArgumentError('Use apenas números ou letras no código (sem espaços ou símbolos).');
+    }
+    final codigoFinal = bruto.isEmpty ? RegrasPlaca.proximoCodigo(a.prefixo, state) : bruto;
+    if (state.any((p) => p.codigo.toUpperCase() == codigoFinal.toUpperCase())) {
+      throw ArgumentError('Já existe uma placa com o código $codigoFinal.');
+    }
     final placa = Placa(
-      codigo: RegrasPlaca.proximoCodigo(a.prefixo, state),
+      codigo: codigoFinal,
       acao: acao,
       local: local,
       endereco: endereco,
       nome: nome == null || nome.trim().isEmpty ? null : nome.trim(),
+      categoria: categoria,
+      familia: familia,
+      item: item,
+      nomeDoFiltro: nomeDoFiltro,
       criadaEm: DateTime.now(),
     );
     state = [...state, placa];
+    ref.read(salvarPlacaNoBancoProvider)?.call(placa);
     return placa;
   }
 
@@ -76,13 +93,30 @@ class PlacasNotifier extends Notifier<List<Placa>> {
     if (acao != null) _acao(acao);
     final deveLimparNome = limparNome || (nome != null && nome.trim().isEmpty);
     final nomeLimpo = nome == null || deveLimparNome ? null : nome.trim();
+    Placa? atualizada;
     state = [
       for (final p in state)
-        p.codigo == codigo ? p.copyWith(acao: acao, local: local, endereco: endereco, limparEndereco: semEndereco, nome: nomeLimpo, limparNome: deveLimparNome) : p,
+        if (p.codigo == codigo)
+          atualizada = p.copyWith(acao: acao, local: local, endereco: endereco, limparEndereco: semEndereco, nome: nomeLimpo, limparNome: deveLimparNome)
+        else
+          p,
     ];
+    if (atualizada != null) ref.read(salvarPlacaNoBancoProvider)?.call(atualizada);
   }
 
-  void alternar(String codigo) => state = [for (final p in state) p.codigo == codigo ? p.copyWith(ativa: !p.ativa) : p];
+  void alternar(String codigo) {
+    Placa? atualizada;
+    state = [
+      for (final p in state)
+        if (p.codigo == codigo) atualizada = p.copyWith(ativa: !p.ativa) else p,
+    ];
+    if (atualizada != null) ref.read(salvarPlacaNoBancoProvider)?.call(atualizada);
+  }
+
+  void excluir(String codigo) {
+    state = [for (final p in state) if (p.codigo != codigo) p];
+    ref.read(excluirPlacaNoBancoProvider)?.call(codigo);
+  }
 
   /// Conta a leitura (quem e quando) e devolve a placa.
   Placa? registrarLeitura(String codigo, {String? quem}) {

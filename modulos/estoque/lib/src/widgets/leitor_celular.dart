@@ -82,7 +82,7 @@ class _LeitorCelularState extends State<LeitorCelular> with SingleTickerProvider
       construir: (ctx) => ConteudoCartaoAcao(
         ilustracao: const Caixa3D(tamanho: 72),
         titulo: 'Digitar o código',
-        texto: 'Número do item, código de barras ou o código da placa (ex.: EST-0002).',
+        texto: 'Número do item, código de barras ou código da placa (ex.: 1, 2 ou número do item).',
         miolo: TextField(
           autofocus: true,
           onChanged: (v) => texto = v,

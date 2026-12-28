@@ -30,6 +30,12 @@ void main() {
     expect(Leitura.interpretar('7891000100103', cad), isA<ProdutoNovo>());
     expect(Leitura.interpretar('7891000100104', cad), isA<CodigoDesconhecido>()); // dígito errado
     expect(Leitura.interpretar('qualquer coisa', cad), isA<CodigoDesconhecido>());
+    expect((Leitura.interpretar('https://arcsys-mobile.web.app/i/1', cad) as PlacaLida).codigo, '1');
+    expect((Leitura.interpretar(Leitura.qrCategoria(cad.categorias.first.prefixo), cad) as CategoriaEncontrada).categoria.prefixo, cad.categorias.first.prefixo);
+    expect((Leitura.interpretar(Leitura.qrSetor(cad.setores.first.codigo), cad) as SetorEncontrado).setor.codigo, cad.setores.first.codigo);
+    expect((Leitura.interpretar('https://arcsys-mobile.web.app/estoque/leitor?q=ITEM%3A2', cad) as ItemEncontrado).item.codigo, '2');
+    expect((Leitura.interpretar('https://arcsys-mobile.web.app/estoque/leitor?q=CAT%3A${cad.categorias.first.prefixo}', cad) as CategoriaEncontrada).categoria.prefixo, cad.categorias.first.prefixo);
+    expect((Leitura.interpretar('https://arcsys-mobile.web.app/estoque/balcao?pessoa=27', cad) as CrachaEncontrado).pessoa, '27');
   });
 
   test('digitado à mão: o código da placa e o número do item', () {

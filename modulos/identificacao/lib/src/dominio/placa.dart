@@ -12,13 +12,17 @@ class Placa {
     required this.criadaEm,
     this.endereco,
     this.nome,
+    this.categoria,
+    this.familia,
+    this.item,
+    this.nomeDoFiltro,
     this.ativa = true,
     this.leituras = 0,
     this.ultimaLeitura,
     this.ultimoLeitor,
   });
 
-  /// EST-0001. É o que vai no link: /i/EST-0001.
+  /// EST-0001 ou código numérico simples (1, 2, 3...). É o que vai no link: /i/1.
   final String codigo;
 
   /// Id da [AcaoPlaca] (ex.: "estoque.saida").
@@ -32,18 +36,47 @@ class Placa {
 
   /// Nome que aparece na placa (opcional).
   final String? nome;
+
+  /// Filtros opcionais da placa (categoria, família, item).
+  final String? categoria;
+  final String? familia;
+  final String? item;
+  final String? nomeDoFiltro;
   final bool ativa;
   final DateTime criadaEm;
   final int leituras;
   final DateTime? ultimaLeitura;
   final String? ultimoLeitor;
 
-  Placa copyWith({String? acao, String? local, String? endereco, bool limparEndereco = false, String? nome, bool limparNome = false, bool? ativa, int? leituras, DateTime? ultimaLeitura, String? ultimoLeitor}) => Placa(
+  Placa copyWith({
+    String? acao,
+    String? local,
+    String? endereco,
+    bool limparEndereco = false,
+    String? nome,
+    bool limparNome = false,
+    String? categoria,
+    bool limparCategoria = false,
+    String? familia,
+    bool limparFamilia = false,
+    String? item,
+    bool limparItem = false,
+    String? nomeDoFiltro,
+    bool limparNomeDoFiltro = false,
+    bool? ativa,
+    int? leituras,
+    DateTime? ultimaLeitura,
+    String? ultimoLeitor,
+  }) => Placa(
     codigo: codigo,
     acao: acao ?? this.acao,
     local: local ?? this.local,
     endereco: limparEndereco ? null : (endereco ?? this.endereco),
     nome: limparNome ? null : (nome ?? this.nome),
+    categoria: limparCategoria ? null : (categoria ?? this.categoria),
+    familia: limparFamilia ? null : (familia ?? this.familia),
+    item: limparItem ? null : (item ?? this.item),
+    nomeDoFiltro: limparNomeDoFiltro ? null : (nomeDoFiltro ?? this.nomeDoFiltro),
     ativa: ativa ?? this.ativa,
     criadaEm: criadaEm,
     leituras: leituras ?? this.leituras,
@@ -53,23 +86,30 @@ class Placa {
 }
 
 abstract final class RegrasPlaca {
-  /// Próximo código com o prefixo da ação: EST-0001, EST-0002...
+  /// Próximo código numérico simples e sequencial: 1, 2, 3, 4... (sem zeros à esquerda nem letras).
   static String proximoCodigo(String prefixo, Iterable<Placa> placas) {
     var maior = 0;
     for (final p in placas) {
-      if (!p.codigo.startsWith('$prefixo-')) continue;
-      final n = int.tryParse(p.codigo.substring(prefixo.length + 1)) ?? 0;
-      if (n > maior) maior = n;
+      if (RegExp(r'^\d+$').hasMatch(p.codigo)) {
+        final n = int.tryParse(p.codigo) ?? 0;
+        if (n > maior) maior = n;
+      } else {
+        final m = RegExp(r'-(\d+)$').firstMatch(p.codigo);
+        if (m != null) {
+          final n = int.tryParse(m.group(1)!) ?? 0;
+          if (n > maior) maior = n;
+        }
+      }
     }
-    return '$prefixo-${(maior + 1).toString().padLeft(4, '0')}';
+    return '${maior + 1}';
   }
 
   /// Link gravado na tag e no QR. Nunca muda depois de gravado.
   static String link(String base, String codigo) => '${base.endsWith('/') ? base.substring(0, base.length - 1) : base}/i/$codigo';
 
-  /// Tira o código de um link lido (https://.../i/EST-0001 → EST-0001).
+  /// Tira o código de um link lido (https://.../i/1 ou /i/EST-0001).
   static String? codigoDoLink(String texto) {
-    final m = RegExp(r'/i/([A-Za-z0-9-]+)/?(?:[?#].*)?$').firstMatch(texto.trim());
+    final m = RegExp(r'/i/([A-Za-z0-9_-]+)/?(?:[?#].*)?$').firstMatch(texto.trim());
     return m?.group(1)?.toUpperCase();
   }
 

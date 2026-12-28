@@ -58,6 +58,7 @@ class _OperacaoTelaState extends ConsumerState<OperacaoTela> {
   /// Filtro que a placa guarda (categoria, família ou item); vem no endereço.
   FiltroDaPlaca? _filtro;
   bool _itemDoFiltroAplicado = false;
+  bool _setorDoEnderecoAplicado = false;
   double _qtd = 1;
   String? _setor;
   String? _motivo;
@@ -108,7 +109,13 @@ class _OperacaoTelaState extends ConsumerState<OperacaoTela> {
               validade: _validade,
               documento: placa == null ? null : 'Placa $placa',
             )
-          : a.saida(item: i.codigo, local: local, quantidade: _qtd, setor: _setor ?? cad.setoresAtivos.first.codigo, motivo: _motivo ?? ref.read(configuracaoProvider).motivosSaida.first);
+          : a.saida(
+              item: i.codigo,
+              local: local,
+              quantidade: _qtd,
+              setor: _setor ?? cad.setoresAtivos.firstOrNull?.codigo,
+              motivo: _motivo ?? ref.read(configuracaoProvider).motivosSaida.firstOrNull ?? 'Consumo',
+            );
       setState(() {
         _feito = ms;
         _quando = DateTime.now();
@@ -141,6 +148,7 @@ class _OperacaoTelaState extends ConsumerState<OperacaoTela> {
       endereco: endereco,
       item: _item,
       filtro: _filtro,
+      setorInicial: _setor,
       confirmar: (op) {
         setState(() {
           _tipo = op.entrada ? TipoOperacao.entrada : TipoOperacao.saida;
@@ -191,6 +199,10 @@ class _OperacaoTelaState extends ConsumerState<OperacaoTela> {
     if (!_itemDoFiltroAplicado && _filtro?.item != null && _item == null) {
       _item = _filtro!.item;
       _itemDoFiltroAplicado = true;
+    }
+    if (!_setorDoEnderecoAplicado && (q['setor'] ?? '').trim().isNotEmpty && _setor == null) {
+      _setor = q['setor']!.trim();
+      _setorDoEnderecoAplicado = true;
     }
     final onde = [local.nome, if (endereco != null) 'prateleira $endereco', if (_filtro?.nome != null) _filtro!.nome!, if (placa != null) 'placa $placa'].join(' · ');
     _talvezAbrirPopup(tipo, local.codigo, endereco, placa);
@@ -291,28 +303,30 @@ class _OperacaoTelaState extends ConsumerState<OperacaoTela> {
                   label: Text(_validade == null ? 'Validade do lote' : 'Vence ${Formato.data(_validade!)}'),
                 ),
               ],
-            ] else
+            ] else if (cad.setoresAtivos.isNotEmpty || config.motivosSaida.isNotEmpty)
               Row(
                 children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      initialValue: _setor ?? cad.setoresAtivos.first.codigo,
-                      decoration: const InputDecoration(labelText: 'Para qual setor'),
-                      items: [for (final s in cad.setoresAtivos) DropdownMenuItem(value: s.codigo, child: Text(s.nome))],
-                      onChanged: (v) => setState(() => _setor = v),
+                  if (cad.setoresAtivos.isNotEmpty)
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: cad.setoresAtivos.any((s) => s.codigo == _setor) ? _setor : cad.setoresAtivos.first.codigo,
+                        decoration: const InputDecoration(labelText: 'Para qual setor'),
+                        items: [for (final s in cad.setoresAtivos) DropdownMenuItem(value: s.codigo, child: Text(s.nome))],
+                        onChanged: (v) => setState(() => _setor = v),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: Espaco.m),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      initialValue: _motivo ?? config.motivosSaida.first,
-                      decoration: const InputDecoration(labelText: 'Motivo'),
-                      items: [for (final m in config.motivosSaida) DropdownMenuItem(value: m, child: Text(m))],
-                      onChanged: (v) => setState(() => _motivo = v),
+                  if (cad.setoresAtivos.isNotEmpty && config.motivosSaida.isNotEmpty) const SizedBox(width: Espaco.m),
+                  if (config.motivosSaida.isNotEmpty)
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: config.motivosSaida.contains(_motivo) ? _motivo : config.motivosSaida.first,
+                        decoration: const InputDecoration(labelText: 'Motivo'),
+                        items: [for (final m in config.motivosSaida) DropdownMenuItem(value: m, child: Text(m))],
+                        onChanged: (v) => setState(() => _motivo = v),
+                      ),
                     ),
-                  ),
                 ],
               ),
           ],

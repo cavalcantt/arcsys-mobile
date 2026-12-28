@@ -31,7 +31,9 @@ final rotasProvider = Provider<GoRouter>((ref) {
       final usuario = ref.read(usuarioProvider);
       final naEntrada = estado.matchedLocation == '/entrar';
       if (usuario == null) {
-        if (!naEntrada && estado.uri.path.startsWith('/i/')) {
+        final rotaDeepLink = estado.uri.path.startsWith('/i/') ||
+            ((estado.uri.path == '/estoque/leitor' || estado.uri.path == '/estoque/operacao' || estado.uri.path == '/estoque/balcao') && estado.uri.queryParameters.isNotEmpty);
+        if (!naEntrada && rotaDeepLink) {
           Future.microtask(() => ref.read(destinoAposEntrarProvider.notifier).guardar(estado.uri.toString()));
         }
         return naEntrada ? null : (Uri.base.queryParameters.containsKey('demo') ? '/entrar?demo=1' : '/entrar');

@@ -170,6 +170,29 @@ class _PlacasTelaState extends ConsumerState<PlacasTela> {
                             onPressed: () => ref.read(placasProvider.notifier).alternar(p.codigo),
                             icon: Icon(p.ativa ? Icons.toggle_on_rounded : Icons.toggle_off_outlined),
                           ),
+                          IconButton(
+                            tooltip: 'Excluir placa',
+                            color: Cores.perigo,
+                            onPressed: () async {
+                              final ok = await showDialog<bool>(
+                                context: context,
+                                builder: (d) => AlertDialog(
+                                  title: Text('Excluir placa ${p.codigo}?'),
+                                  content: const Text('A placa e o histórico de leituras dela serão apagados.'),
+                                  actions: [
+                                    TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+                                    FilledButton(
+                                      style: FilledButton.styleFrom(backgroundColor: Cores.perigo),
+                                      onPressed: () => Navigator.pop(d, true),
+                                      child: const Text('Excluir'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (ok == true) ref.read(placasProvider.notifier).excluir(p.codigo);
+                            },
+                            icon: const Icon(Icons.delete_outline_rounded),
+                          ),
                         ],
                       ),
                     );

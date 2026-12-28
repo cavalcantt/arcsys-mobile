@@ -4,8 +4,10 @@ import 'package:nucleo_ui/nucleo_ui.dart' show FormaVolume;
 /// Grupo de itens. O [prefixo] forma o código (URN-001, TAN-014).
 @immutable
 class CategoriaItem {
-  const CategoriaItem({required this.prefixo, required this.nome, required this.icone, this.descricao, this.ativo = true, this.forma = FormaVolume.caixa, this.patrimonial = false});
+  const CategoriaItem({required this.prefixo, required this.nome, required this.icone, this.codigo, this.descricao, this.ativo = true, this.forma = FormaVolume.caixa, this.patrimonial = false});
 
+  /// Código numérico simples vindo do banco (1, 2, 3...).
+  final String? codigo;
   final String prefixo;
   final String nome;
   final IconData icone;

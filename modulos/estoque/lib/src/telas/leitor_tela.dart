@@ -67,6 +67,19 @@ class _LeitorTelaState extends ConsumerState<LeitorTela> {
   Uint8List? _foto;
   String? _erro;
   bool _carregando = false;
+  String? _queryLida;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final q = GoRouterState.of(context).uri.queryParameters['q']?.trim();
+    if (q != null && q.isNotEmpty && q != _queryLida) {
+      _queryLida = q;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _ler(q);
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -92,6 +105,43 @@ class _LeitorTelaState extends ConsumerState<LeitorTela> {
     final r = Leitura.interpretar(bruto, cad);
     if (r is PlacaLida) {
       context.go('/i/${r.codigo}');
+      return;
+    }
+    if (r is CrachaEncontrado) {
+      context.go(Uri(path: '/estoque/balcao', queryParameters: {'pessoa': r.pessoa}).toString());
+      return;
+    }
+    if (r is CategoriaEncontrada) {
+      final config = ref.read(configuracaoProvider);
+      final local = cad.local(config.localPadrao)?.codigo ?? cad.locaisAtivos.firstOrNull?.codigo ?? 'ALM';
+      context.go(
+        Uri(
+          path: '/estoque/operacao',
+          queryParameters: {
+            'tipo': 'saida',
+            'local': local,
+            'cat': r.categoria.prefixo,
+            'filtro': r.categoria.nome,
+            'placa': 'CAT-${r.categoria.codigo ?? r.categoria.prefixo}',
+          },
+        ).toString(),
+      );
+      return;
+    }
+    if (r is SetorEncontrado) {
+      final config = ref.read(configuracaoProvider);
+      final local = cad.local(config.localPadrao)?.codigo ?? cad.locaisAtivos.firstOrNull?.codigo ?? 'ALM';
+      context.go(
+        Uri(
+          path: '/estoque/operacao',
+          queryParameters: {
+            'tipo': 'saida',
+            'local': local,
+            'setor': r.setor.codigo,
+            'placa': 'SETOR-${r.setor.codigo}',
+          },
+        ).toString(),
+      );
       return;
     }
     setState(() {

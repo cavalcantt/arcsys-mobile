@@ -195,7 +195,7 @@ class ArtePlaca extends ConsumerWidget {
         children: [
           Text(
             org.nome.toUpperCase(),
-            style: t.bodySmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: 1.2, color: cor),
+            style: t.bodySmall?.copyWith(fontWeight: FontWeight.w800, letterSpacing: 1.2, color: Cores.texto),
           ),
           const SizedBox(height: Espaco.p),
           Row(

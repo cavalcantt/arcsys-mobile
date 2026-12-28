@@ -53,8 +53,34 @@ class PlacasCelular extends ConsumerWidget {
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), boxShadow: sombraCartaoCelular),
         child: QrImageView(data: link, size: 150, padding: EdgeInsets.zero),
       ),
-      titulo: '${p.codigo} · ${a?.rotulo ?? p.acao}',
-      texto: [cad.local(p.local)?.nome ?? p.local, if (p.endereco != null) 'prateleira ${p.endereco}', if (!p.ativa) 'desativada'].join(' · '),
+      titulo: '${p.codigo} · ${p.nome ?? a?.rotulo ?? p.acao}',
+      texto: [cad.local(p.local)?.nome ?? p.local, if (p.endereco != null) 'prateleira ${p.endereco}', if (p.nomeDoFiltro != null) p.nomeDoFiltro!, if (!p.ativa) 'desativada'].join(' · '),
+      miolo: TextButton.icon(
+        style: TextButton.styleFrom(foregroundColor: Cores.perigo),
+        onPressed: () async {
+          final confirmar = await showDialog<bool>(
+            context: ctx,
+            builder: (d) => AlertDialog(
+              title: Text('Excluir placa ${p.codigo}?'),
+              content: const Text('A placa e o histórico de leituras dela serão apagados.'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+                FilledButton(
+                  style: FilledButton.styleFrom(backgroundColor: Cores.perigo),
+                  onPressed: () => Navigator.pop(d, true),
+                  child: const Text('Excluir'),
+                ),
+              ],
+            ),
+          );
+          if (confirmar == true && ctx.mounted) {
+            ref.read(placasProvider.notifier).excluir(p.codigo);
+            Navigator.pop(ctx);
+          }
+        },
+        icon: const Icon(Icons.delete_outline_rounded, size: 18),
+        label: const Text('Excluir placa'),
+      ),
       principal: p.ativa ? (nfcDisponivel ? 'Gravar a tag' : 'Testar a placa') : 'Ativar a placa',
       aoPrincipal: () {
         Navigator.pop(ctx);
@@ -120,8 +146,8 @@ class PlacasCelular extends ConsumerWidget {
                   return LinhaCelular(
                     icone: a?.icone ?? Icons.nfc_rounded,
                     cor: !p.ativa ? Cores.textoFraco : (parada ? Cores.alerta : cor),
-                    titulo: '${p.codigo} · ${a?.rotulo ?? p.acao}',
-                    detalhe: [cad.local(p.local)?.nome ?? p.local, if (p.endereco != null) p.endereco!, p.ultimaLeitura == null ? 'nunca lida' : '${p.leituras} leituras'].join(' · '),
+                    titulo: '${p.codigo} · ${p.nome ?? a?.rotulo ?? p.acao}',
+                    detalhe: [cad.local(p.local)?.nome ?? p.local, if (p.endereco != null) p.endereco!, if (p.nome != null) a?.rotulo ?? p.acao, p.ultimaLeitura == null ? 'nunca lida' : '${p.leituras} leituras'].join(' · '),
                     direita: !p.ativa ? const ChipCelular(texto: 'Desativada', cor: Cores.textoSuave) : (parada ? const ChipCelular(texto: 'Sem uso', cor: Cores.alerta) : const Icon(Icons.chevron_right_rounded, color: Cores.textoFraco)),
                     aoTocar: () => _abrir(context, ref, p, link, a, cad),
                   );

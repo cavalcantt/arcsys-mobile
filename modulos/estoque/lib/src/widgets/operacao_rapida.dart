@@ -47,6 +47,7 @@ Future<RespostaPlaca?> abrirOperacaoRapida(
   required String? Function(OperacaoRapida op) confirmar,
   FiltroDaPlaca? filtro,
   String? lote,
+  String? setorInicial,
 }) {
   final cad = ref.read(cadastrosProvider);
   final daPrateleira = ref.read(enderecosProvider).itemEm(local, endereco);
@@ -55,7 +56,7 @@ Future<RespostaPlaca?> abrirOperacaoRapida(
   var qtd = 1.0;
   // quem recebe o material: era escolhido pela máquina, e é justamente o
   // número do relatório de consumo por setor
-  String? setor = cad.setoresAtivos.firstOrNull?.codigo;
+  String? setor = (setorInicial != null && cad.setoresAtivos.any((s) => s.codigo == setorInicial)) ? setorInicial : cad.setoresAtivos.firstOrNull?.codigo;
   String? erro;
   final onde = [nomeLocal(cad, local), if (endereco != null) 'prateleira $endereco'].join(' · ');
 
@@ -68,16 +69,29 @@ Future<RespostaPlaca?> abrirOperacaoRapida(
         final i = codigo == null ? null : cad.item(codigo!);
         final aqui = i == null ? 0.0 : (ehEntrada ? motor.saldoItem(i.codigo, local: local) : motor.disponivel(i.codigo, local, hoje: ref.read(hojeProvider)));
         final fracionada = i != null && (cad.unidade(i.unidade)?.fracionada ?? false);
-        // itens deste local para escolher num toque quando a prateleira não diz
-        final sugestoes = <String>{
+        final limiteSugestoes = filtro == null ? 4 : 8;
+        final sugestoesSet = <String>{
           for (final s in motor.saldos)
             if (s.local == local && (filtro == null || (cad.item(s.item) != null && filtro.aceita(cad.item(s.item)!)))) s.item,
-        }.take(filtro == null ? 4 : 8).toList();
+        };
+        if (sugestoesSet.length < limiteSugestoes) {
+          final locObj = cad.local(local);
+          for (final it in cad.itens) {
+            if (sugestoesSet.length >= limiteSugestoes) break;
+            if (!it.ativo) continue;
+            if (locObj != null && !locObj.guarda(it.categoria)) continue;
+            if (filtro != null && !filtro.aceita(it)) continue;
+            sugestoesSet.add(it.codigo);
+          }
+        }
+        final sugestoes = sugestoesSet.take(limiteSugestoes).toList();
         final verbo = ehEntrada ? 'entrada' : 'saída';
         return ConteudoCartaoAcao(
           ilustracao: Caixa3D(forma: ehEntrada ? FormaCaixa3D.pilha : FormaCaixa3D.caixa, tamanho: 84),
           titulo: ehEntrada ? 'Confirmar entrada' : 'Confirmar saída',
-          texto: i == null ? '$onde. Escolha o item.' : '${i.descricao} · $onde. Aqui tem ${Formato.quantidade(aqui)} ${i.unidade}.',
+          texto: i == null
+              ? '$onde${filtro?.nome == null ? '' : ' · ${filtro!.nome}'}. Escolha o item.'
+              : '${i.descricao} · $onde. Aqui tem ${Formato.quantidade(aqui)} ${i.unidade}.',
           corPrincipal: ehEntrada ? Cores.sucesso : null,
           miolo: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

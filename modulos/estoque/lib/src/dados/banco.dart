@@ -60,6 +60,7 @@ class BancoEstoque {
   int? grupo;
   final _localPorSigla = <String, int>{};
   final _siglaPorLocal = <int, String>{};
+  final _catPorPrefixo = <String, int>{};
   final _nomePorFuncionario = <int, String>{};
   final _codigosReais = <String, int>{};
   Future<void> _fila = Future.value();
@@ -142,6 +143,48 @@ class BancoEstoque {
 
   // ───────────── Placas (etiquetas QR e NFC) ─────────────
 
+  /// Lista bruta de placas lidas do banco (`nucleo.etiquetas` + uso),
+  /// para que `identificacao` sincronize sem dependência circular.
+  final etiquetasLidas = <({String codigo, String acao, String local, String? endereco, String? nome, String? categoria, String? familia, String? item, String? nomeDoFiltro, bool ativa, DateTime criadaEm, int leituras, DateTime? ultimaLeitura, String? ultimoLeitor})>[];
+  void Function()? aoAtualizarEtiquetas;
+
+  Future<void> salvarEtiqueta({
+    required String codigo,
+    required String acao,
+    required String local,
+    String? endereco,
+    String? nome,
+    String? categoria,
+    String? familia,
+    String? item,
+    bool ativa = true,
+  }) async {
+    if (!ativo) return;
+    final codLocal = _local(local);
+    final codCat = categoria == null ? null : _catPorPrefixo[categoria];
+    _enfileirar(
+      () => _sb.schema('nucleo').rpc('salvar_etiqueta', params: {
+        'p_dados': {
+          'codigo': codigo,
+          'acao': acao,
+          'modulo': acao.split('.').first == 'estoque' ? 'almoxarifado' : acao.split('.').first,
+          'cod_local': codLocal,
+          'endereco': endereco,
+          'descricao': nome,
+          'cod_categoria': codCat,
+          'cod_familia': _n(familia),
+          'cod_item': _n(item),
+          'ativo': ativa,
+        },
+      }),
+    );
+  }
+
+  void excluirEtiqueta(String codigo) {
+    if (!ativo) return;
+    _enfileirar(() => _sb.schema('nucleo').rpc('excluir_etiqueta', params: {'p_codigo': codigo}));
+  }
+
   /// Lê a placa no banco: registra a leitura e devolve o que ela abre, com o
   /// filtro (categoria, família ou item). O banco já manda a sigla do local,
   /// o prefixo da categoria e o nome do filtro.
@@ -205,8 +248,10 @@ class BancoEstoque {
       _tudo('estoque', 'requisicoes_itens'),
       _tudo('estoque', 'requisicoes_lotes', ordem: 'cod_requisicao_lote'),
       _tudo('estoque', 'requisicoes_historico', ordem: 'cod_requisicao_historico'),
+      _tudo('nucleo', 'etiquetas', ordem: 'cod_etiqueta'),
+      _tudo('nucleo', 'etiquetas_uso'),
     ]);
-    final [cats, unis, itens, locais, setores, forn, fornCats, filiais, empresas, funcs, cargos, params, motivos, kits, kitsItens, ends, atends, movs, reqs, reqItens, reqLotes, reqHist] = l;
+    final [cats, unis, itens, locais, setores, forn, fornCats, filiais, empresas, funcs, cargos, params, motivos, kits, kitsItens, ends, atends, movs, reqs, reqItens, reqLotes, reqHist, etiquetas, etiquetasUso] = l;
 
     _localPorSigla
       ..clear()
@@ -214,13 +259,26 @@ class BancoEstoque {
     _siglaPorLocal
       ..clear()
       ..addAll({for (final x in locais) x['cod_local'] as int: x['sigla'] as String});
+    _catPorPrefixo
+      ..clear()
+      ..addAll({for (final c in cats) c['prefixo'] as String: c['cod_categoria'] as int});
     _nomePorFuncionario
       ..clear()
       ..addAll({for (final x in funcs) x['cod_funcionario'] as int: x['nome'] as String});
     final prefixo = {for (final c in cats) c['cod_categoria'] as int: c['prefixo'] as String};
+    final nomeCat = {for (final c in cats) c['cod_categoria'] as int: c['descricao'] as String};
+    final descItem = {for (final i in itens) i['cod_item'] as int: i['descricao'] as String};
     final categoriaPorCod = {
       for (final c in cats)
-        c['cod_categoria'] as int: CategoriaItem(prefixo: c['prefixo'] as String, nome: c['descricao'] as String, icone: Icons.category_outlined, descricao: c['observacao'] as String?, ativo: c['ativo'] as bool, patrimonial: c['patrimonial'] as bool),
+        c['cod_categoria'] as int: CategoriaItem(
+          codigo: '${c['cod_categoria']}',
+          prefixo: c['prefixo'] as String,
+          nome: c['descricao'] as String,
+          icone: Icons.category_outlined,
+          descricao: c['observacao'] as String?,
+          ativo: c['ativo'] as bool,
+          patrimonial: c['patrimonial'] as bool,
+        ),
     };
     const semCategoria = CategoriaItem(prefixo: '?', nome: 'Sem categoria', icone: Icons.category_outlined);
     final siglaUn = {for (final u in unis) u['cod_unidade'] as int: u['sigla'] as String};
@@ -375,6 +433,41 @@ class BancoEstoque {
           );
         }(),
     ]);
+    final usoPorEtiqueta = {for (final u in etiquetasUso) u['cod_etiqueta']: u};
+    etiquetasLidas
+      ..clear()
+      ..addAll([
+        for (final e in etiquetas)
+          () {
+            final uso = usoPorEtiqueta[e['cod_etiqueta']];
+            final codCat = e['cod_categoria'] as int?;
+            final codItem = e['cod_item'] as int?;
+            final codFam = e['cod_familia'];
+            return (
+              codigo: '${e['codigo']}',
+              acao: '${e['acao']}',
+              local: _sigla(e['cod_referencia']) ?? '${e['cod_referencia']}',
+              endereco: e['endereco'] as String?,
+              nome: e['descricao'] as String?,
+              categoria: codCat == null ? null : prefixo[codCat],
+              familia: codFam == null ? null : '$codFam',
+              item: codItem == null ? null : '$codItem',
+              nomeDoFiltro: codItem != null ? descItem[codItem] : (codCat != null ? nomeCat[codCat] : null),
+              ativa: e['ativo'] == true,
+              criadaEm: _data(e['data_cadastro']) ?? DateTime.now(),
+              leituras: (uso?['leituras'] as num?)?.toInt() ?? 0,
+              ultimaLeitura: _data(uso?['ultima_leitura']),
+              ultimoLeitor: uso?['ultimo_leitor'] as String?,
+            );
+          }(),
+      ]);
+    etiquetasLidas.sort((a, b) {
+      final na = int.tryParse(a.codigo);
+      final nb = int.tryParse(b.codigo);
+      if (na != null && nb != null) return na.compareTo(nb);
+      return a.codigo.compareTo(b.codigo);
+    });
+    aoAtualizarEtiquetas?.call();
     _codigosReais.clear();
   }
 

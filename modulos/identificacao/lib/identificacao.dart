@@ -8,7 +8,8 @@ import 'package:nucleo/nucleo.dart';
 
 import 'src/telas/placas_tela.dart';
 
-export 'src/dados/providers.dart' show acoesPlacaProvider, placasProvider, urlBasePlacasProvider, abrirPlacaNoBancoProvider, PlacaAberta;
+export 'src/dados/providers.dart'
+    show acoesPlacaProvider, placasProvider, urlBasePlacasProvider, abrirPlacaNoBancoProvider, salvarPlacaNoBancoProvider, excluirPlacaNoBancoProvider, PlacaAberta;
 export 'src/dominio/placa.dart';
 export 'src/telas/resolver_placa_tela.dart' show ResolverPlacaTela;
 

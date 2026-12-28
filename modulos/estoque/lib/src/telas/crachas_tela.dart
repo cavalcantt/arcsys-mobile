@@ -6,7 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../widgets/balcao_partes.dart';
 
-const _urlBase = String.fromEnvironment('URL_PLACAS', defaultValue: 'https://portal-empresas.web.app');
+const _urlBase = String.fromEnvironment('URL_PLACAS', defaultValue: 'https://arcsys-mobile.web.app');
 
 /// Link gravado no crachá (NFC e QR): encostou no tablet, o balcão já abre
 /// com a pessoa identificada.

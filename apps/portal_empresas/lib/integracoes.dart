@@ -36,7 +36,57 @@ final List<Override> integracoes = [
     ];
   }),
   // Com login, a placa lida é resolvida no banco (com o filtro que foi cadastrado no portal web).
-  abrirPlacaNoBancoProvider.overrideWith((ref) => ref.watch(bancoAtivoProvider) ? ref.read(bancoEstoqueProvider).abrirEtiqueta : null),
+  abrirPlacaNoBancoProvider.overrideWith((ref) {
+    final ativo = ref.watch(bancoAtivoProvider);
+    if (!ativo) return null;
+    final banco = ref.read(bancoEstoqueProvider);
+    void sincronizar() {
+      ref.read(placasProvider.notifier).substituir([
+        for (final e in banco.etiquetasLidas)
+          Placa(
+            codigo: e.codigo,
+            acao: e.acao,
+            local: e.local,
+            endereco: e.endereco,
+            nome: e.nome,
+            categoria: e.categoria,
+            familia: e.familia,
+            item: e.item,
+            nomeDoFiltro: e.nomeDoFiltro,
+            ativa: e.ativa,
+            criadaEm: e.criadaEm,
+            leituras: e.leituras,
+            ultimaLeitura: e.ultimaLeitura,
+            ultimoLeitor: e.ultimoLeitor,
+          ),
+      ]);
+    }
+    banco.aoAtualizarEtiquetas = sincronizar;
+    if (banco.etiquetasLidas.isNotEmpty) {
+      Future.microtask(sincronizar);
+    }
+    return banco.abrirEtiqueta;
+  }),
+  salvarPlacaNoBancoProvider.overrideWith((ref) {
+    if (!ref.watch(bancoAtivoProvider)) return null;
+    final banco = ref.read(bancoEstoqueProvider);
+    return (Placa p) => banco.salvarEtiqueta(
+      codigo: p.codigo,
+      acao: p.acao,
+      local: p.local,
+      endereco: p.endereco,
+      nome: p.nome,
+      categoria: p.categoria,
+      familia: p.familia,
+      item: p.item,
+      ativa: p.ativa,
+    );
+  }),
+  excluirPlacaNoBancoProvider.overrideWith((ref) {
+    if (!ref.watch(bancoAtivoProvider)) return null;
+    final banco = ref.read(bancoEstoqueProvider);
+    return banco.excluirEtiqueta;
+  }),
   // Compras recebe do Estoque o que está abaixo do mínimo e quanto pedir.
   necessidadesCompraProvider.overrideWith((ref) {
     final motor = ref.watch(motorProvider);
