@@ -8,6 +8,7 @@ import 'package:nucleo_ui/nucleo_ui.dart';
 import '../dados/providers.dart';
 import '../dominio/motor.dart';
 import '../dominio/movimento.dart';
+import '../dominio/perfil.dart';
 import 'apoio.dart';
 import 'ficha_item.dart';
 import 'fila_estoquista.dart';
@@ -43,11 +44,17 @@ class PainelOperacao extends ConsumerWidget {
 
     final temRepor = criticos.any((a) => a.tipo == TipoAlerta.semSaldo || a.tipo == TipoAlerta.abaixoMinimo);
     final rotaCriticos = temRepor ? '/estoque/itens?filtro=repor' : '/estoque/validade';
+    final executaDireto = podeExecutarEstoqueDireto(usuario?.cargo);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(Espaco.g, Espaco.p, Espaco.g, Espaco.gg),
       children: [
-        Text('${Formato.saudacao(hoje)},', style: t.bodyMedium),
+        Row(
+          children: [
+            Expanded(child: Text('${Formato.saudacao(hoje)},', style: t.bodyMedium)),
+            ChipCelular(texto: PerfilCelular.operacao.rotulo, cor: Cores.info),
+          ],
+        ),
         Text(usuario?.primeiroNome ?? 'tudo certo', style: t.headlineSmall?.copyWith(fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -.6)),
         const SizedBox(height: Espaco.g),
 
@@ -56,31 +63,53 @@ class PainelOperacao extends ConsumerWidget {
           aoTocar: criticos.isEmpty ? null : () => context.go(rotaCriticos),
         ),
         const SizedBox(height: Espaco.g),
-        // o que fazer agora: entregar, enviar, receber, contar (as regras da web)
+        // o que fazer agora: entregar, enviar, receber, contar (respeitando o cargo)
         const FilaEstoquista(),
         const SizedBox(height: Espaco.g),
 
-        // transferir é a operação que mais tira gente do lugar: fica aqui
-        Superficie(
-          onTap: () => abrirTransferencia(context, ref),
-          padding: const EdgeInsets.all(Espaco.m),
-          child: Row(
-            children: [
-              const Caixa3D(forma: FormaCaixa3D.esteira, tamanho: 52),
-              const SizedBox(width: Espaco.m),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Transferir material', style: t.titleMedium),
-                    Text('De um local ou setor para outro', style: t.bodySmall),
-                  ],
+        if (executaDireto)
+          // transferir é a operação que mais tira o almoxarife do lugar: fica aqui
+          Superficie(
+            onTap: () => abrirTransferencia(context, ref),
+            padding: const EdgeInsets.all(Espaco.m),
+            child: Row(
+              children: [
+                const Caixa3D(forma: FormaCaixa3D.esteira, tamanho: 52),
+                const SizedBox(width: Espaco.m),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Transferir material', style: t.titleMedium),
+                      Text('De um local ou setor para outro', style: t.bodySmall),
+                    ],
+                  ),
                 ),
-              ),
-              const Icon(Icons.chevron_right_rounded, color: Cores.textoFraco),
-            ],
+                const Icon(Icons.chevron_right_rounded, color: Cores.textoFraco),
+              ],
+            ),
+          )
+        else
+          Superficie(
+            onTap: () => context.go('/estoque/balcao'),
+            padding: const EdgeInsets.all(Espaco.m),
+            child: Row(
+              children: [
+                const Caixa3D(forma: FormaCaixa3D.caixa, tamanho: 52),
+                const SizedBox(width: Espaco.m),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Pedir retirada de material', style: t.titleMedium),
+                      Text('Solicite o material para o almoxarife separar e entregar', style: t.bodySmall),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: Cores.textoFraco),
+              ],
+            ),
           ),
-        ),
 
         const SizedBox(height: Espaco.gg),
         _Titulo(texto: 'Avisos críticos', contagem: criticos.length, aoVer: criticos.isEmpty ? null : () => context.go('/estoque/itens?filtro=repor')),

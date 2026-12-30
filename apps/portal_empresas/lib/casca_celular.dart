@@ -94,12 +94,16 @@ class CascaCelular extends ConsumerWidget {
     bool pode(String c) => telas[c] != null && (u?.podeVer(telas[c]!) ?? false);
 
     final perms = ref.watch(permissoesSistemaProvider);
-    final ehGestor = podeFazer(u, PermissaoSistema.verBI, perms);
-    final visaoOverride = ref.watch(visaoCelularOverrideProvider);
-    final operacao = perfilEfetivoCelular(u?.cargo, visaoOverride) == PerfilCelular.operacao;
+    final ehGestor = ehGestorCelular(u, perms);
+    final operacao = !ehGestor;
     final meus = [
       for (final m in catalogoModulos.values)
-        if (org.contratou(m.id) && (u?.podeAbrir(m.id) ?? false) && inicioNoCelular.containsKey(m.id) && inicioEfetivoDoModulo(m.id, ehGestor: ehGestor, pode: pode) != null) m.id,
+        if (org.contratou(m.id) &&
+            (u?.podeAbrir(m.id) ?? false) &&
+            (ehGestor || m.id != ModuloId.equipe) &&
+            inicioNoCelular.containsKey(m.id) &&
+            inicioEfetivoDoModulo(m.id, ehGestor: ehGestor, pode: pode) != null)
+          m.id,
     ];
     final atualMod = moduloDoCaminho(caminho) ?? (meus.isEmpty ? ModuloId.almoxarifado : meus.first);
     final usarQrNaBarra = atualMod == ModuloId.almoxarifado && operacao && pode('/estoque/leitor');
@@ -171,19 +175,21 @@ class CascaCelular extends ConsumerWidget {
                         children: [
                           MarcaEmpresa(nome: org.nome, logo: org.logo, asset: org.brasao, altura: 38, largura: org.temMarca ? 70 : 38),
                           const SizedBox(width: 8),
-                          // quem abre mais de um módulo troca por aqui
+                          // quem abre mais de um módulo troca por aqui; operador com 1 módulo vê o selo fixo
                           Expanded(
                             child: Center(
-                              child: GestureDetector(
-                                onTap: () => mostrarSeletorModulos(context, atual: atualMod, meus: meus, contratados: org.modulosContratados, ehGestor: ehGestor),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Flexible(child: FaixaModulo(atualMod, compacta: true)),
-                                    const Icon(Icons.unfold_more_rounded, size: 18, color: Cores.textoSuave),
-                                  ],
-                                ),
-                              ),
+                              child: meus.length > 1
+                                  ? GestureDetector(
+                                      onTap: () => mostrarSeletorModulos(context, atual: atualMod, meus: meus, contratados: org.modulosContratados, ehGestor: ehGestor),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Flexible(child: FaixaModulo(atualMod, compacta: true)),
+                                          const Icon(Icons.unfold_more_rounded, size: 18, color: Cores.textoSuave),
+                                        ],
+                                      ),
+                                    )
+                                  : FaixaModulo(atualMod, compacta: true),
                             ),
                           ),
                           const SizedBox(width: 8),
@@ -263,8 +269,8 @@ class CascaCelular extends ConsumerWidget {
   void _abrirMais(BuildContext context, WidgetRef ref, Map<String, TelaModulo> telas, bool Function(String) pode, ModuloId atualMod, List<ModuloId> meus) {
     final u = ref.read(usuarioProvider);
     final perms = ref.read(permissoesSistemaProvider);
-    final ehGestor = podeFazer(u, PermissaoSistema.verBI, perms);
-    final operacao = perfilEfetivoCelular(u?.cargo, ref.read(visaoCelularOverrideProvider)) == PerfilCelular.operacao;
+    final ehGestor = ehGestorCelular(u, perms);
+    final operacao = !ehGestor;
     // quem opera tem ler a etiqueta e o inventário nos cartões de Lançamentos:
     // aqui sobra só a validade
     const noMaisDaOperacao = ['/estoque/validade'];
@@ -273,6 +279,7 @@ class CascaCelular extends ConsumerWidget {
       '/estoque/movimentacoes',
       '/estoque/validade',
       '/estoque/requisicoes',
+      '/estoque/inventario',
     ];
     final noMaisCompras = ['/compras/requisicoes', if (ehGestor) '/compras/painel'];
     final modulosAtalho = <String, ModuloId>{
@@ -319,6 +326,12 @@ class CascaCelular extends ConsumerWidget {
                         children: [
                           Text(u.nome, style: t.bodyLarge?.copyWith(fontWeight: FontWeight.w700)),
                           Text(u.unidade ?? u.cargo.rotulo, style: t.bodySmall),
+                          const SizedBox(height: 4),
+                          Etiqueta(
+                            ehGestor ? PerfilCelular.gestao.rotulo : PerfilCelular.operacao.rotulo,
+                            icone: ehGestor ? Icons.space_dashboard_outlined : Icons.qr_code_scanner_rounded,
+                            cor: ehGestor ? cor : Cores.info,
+                          ),
                         ],
                       ),
                     ),
@@ -345,8 +358,8 @@ class CascaCelular extends ConsumerWidget {
                         isExpanded: true,
                         initialValue: valor,
                         items: [
-                          const DropdownMenuItem<String?>(value: null, child: Text('Todas as filiais', maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis)),
-                          for (final f in pontos) DropdownMenuItem<String?>(value: f, child: Text(f, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis)),
+                          const DropdownMenuItem<String?>(value: null, child: Text('Todas as filiais')),
+                          for (final f in pontos) DropdownMenuItem<String?>(value: f, child: Text(f)),
                         ],
                         onChanged: (v) {
                           ref.read(filialAtivaProvider.notifier).definir(v);

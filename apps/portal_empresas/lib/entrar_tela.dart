@@ -11,6 +11,19 @@ import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
 import 'catalogo.dart';
+import 'entrar_formulario.dart';
+
+/// Módulos liberados por padrão para cada cargo quando o login vem do banco
+/// (evita depender da lista `equipeDemo` antes de `BancoNucleo` concluir a carga).
+Set<ModuloId> modulosPadraoDoCargo(Cargo cargo) => switch (cargo) {
+  Cargo.diretoria || Cargo.gerente || Cargo.administrador => {ModuloId.almoxarifado, ModuloId.identificacao, ModuloId.compras, ModuloId.equipe},
+  Cargo.comprador => {ModuloId.compras, ModuloId.almoxarifado},
+  Cargo.analistaFinanceiro => {ModuloId.compras, ModuloId.almoxarifado},
+  Cargo.almoxarife => {ModuloId.almoxarifado, ModuloId.identificacao},
+  Cargo.operacional || Cargo.tecnicoManutencao || Cargo.motorista => {ModuloId.almoxarifado, ModuloId.identificacao},
+  Cargo.analistaRh => {ModuloId.almoxarifado},
+  _ => {ModuloId.almoxarifado},
+};
 
 /// Encerra a sessão com segurança: aguarda o signOut no banco antes de limpar o usuário e permissões.
 Future<void> sairDaSessao(WidgetRef ref) async {
@@ -44,12 +57,16 @@ Usuario usuarioDoBanco(WidgetRef ref, SessaoBanco f) {
   );
   ref.read(permissoesSistemaProvider.notifier).substituir(f.permissoes);
   ref.read(regrasCargoProvider.notifier).substituir(f.regrasTelas);
-  if (contratados.contains(ModuloId.equipe)) unawaited(ref.read(bancoNucleoProvider).iniciar(f.grupo, contratados: contratados));
-  if (contratados.contains(ModuloId.compras)) unawaited(ref.read(bancoComprasProvider).iniciar(f.grupo));
-  final todos = ref.read(profissionaisProvider);
-  final refProf = todos.where((p) => p.cargo == f.cargo).firstOrNull;
-  final baseModulos = refProf == null ? contratados : usuarioDoProfissional(ref, refProf).modulos;
-  final modulos = baseModulos.isEmpty ? contratados : contratados.intersection(baseModulos);
+
+  // Só inicia BancoNucleo se o usuário tiver perfil de gestão/acesso à equipe.
+  final perfil = perfilDoCargo(f.cargo, permissoes: f.permissoes);
+  if (contratados.contains(ModuloId.equipe) && perfil == PerfilCelular.gestao) {
+    unawaited(ref.read(bancoNucleoProvider).iniciar(f.grupo, contratados: contratados));
+  }
+  if (contratados.contains(ModuloId.compras)) {
+    unawaited(ref.read(bancoComprasProvider).iniciar(f.grupo));
+  }
+
   final telas = [for (final g in ref.read(telasDoPortalProvider)) ...g.telas];
   final extras = <String>{...f.telasExtras};
   final ocultas = <String>{...f.telasOcultas};
@@ -64,270 +81,36 @@ Usuario usuarioDoBanco(WidgetRef ref, SessaoBanco f) {
       }
     }
   }
+
+  final baseModulos = <ModuloId>{...modulosPadraoDoCargo(f.cargo)};
+  // Se houver exceção individual liberando tela de outro módulo contratado, inclui o módulo.
+  for (final m in catalogoModulos.values) {
+    if (m.todasAsTelas.any((t) => extras.contains(t.caminho))) baseModulos.add(m.id);
+  }
+  final modulos = contratados.intersection(baseModulos);
+
   return Usuario(
     nome: f.nome,
     cargo: f.cargo,
-    modulos: modulos,
+    modulos: modulos.isEmpty ? contratados : modulos,
     telasExtras: extras,
     telasOcultas: ocultas,
   );
 }
 
-String _mensagemErroLogin(Object e) {
-  if (e is StateError) return e.message;
-  final texto = '$e';
-  final baixo = texto.toLowerCase();
-  if (baixo.contains('invalid login credentials')) return 'Usuário ou senha inválidos.';
-  if (baixo.contains('refresh_token') || baixo.contains('refresh token') || baixo.contains('session')) {
-    return 'Sua sessão expirou. Entre novamente.';
-  }
-  if (baixo.contains('email not confirmed')) return 'E-mail ainda não confirmado.';
-  if (baixo.contains('network') || baixo.contains('socketexception') || baixo.contains('failed to fetch')) {
-    return 'Sem conexão com a internet. Verifique e tente novamente.';
-  }
-  return 'Não foi possível concluir o acesso. Tente novamente.';
-}
-
-/// Login com e-mail e senha (banco da plataforma). Com login salvo, entra direto.
-class _EntrarComSenha extends ConsumerStatefulWidget {
-  const _EntrarComSenha();
-  @override
-  ConsumerState<_EntrarComSenha> createState() => _EntrarComSenhaState();
-}
-
-class _EntrarComSenhaState extends ConsumerState<_EntrarComSenha> {
-  final _email = TextEditingController();
-  final _senha = TextEditingController();
-  final _novaSenha = TextEditingController();
-  final _repetirSenha = TextEditingController();
-  SessaoBanco? _sessaoPendente;
-  var _manterConectado = true;
-  var _mostrarSenha = false;
-  var _retomando = false;
-  var _carregando = false;
-  String? _erro;
-
-  @override
-  void initState() {
-    super.initState();
-    Future.microtask(() async {
-      final manter = await lerManterConectado();
-      final salvo = await lerUltimoUsuario();
-      if (!mounted) return;
-      setState(() {
-        _manterConectado = manter;
-        if (_email.text.isEmpty && salvo.isNotEmpty) _email.text = salvo;
-      });
-    });
-    if (Uri.base.queryParameters.containsKey('demo')) return;
-    if (temSessaoSalvaNoBanco()) _retomando = true;
-    Future.microtask(() async {
-      try {
-        final f = await ref.read(bancoEstoqueProvider).retomar();
-        if (f == null || !mounted) return;
-        if (f.trocarSenha) {
-          setState(() => _sessaoPendente = f);
-        } else {
-          ref.read(usuarioProvider.notifier).entrar(usuarioDoBanco(ref, f));
-        }
-      } catch (e) {
-        final texto = '$e'.toLowerCase();
-        final expirou = texto.contains('refresh_token') || texto.contains('refresh token') || texto.contains('session');
-        if (mounted) setState(() => _erro = expirou ? null : _mensagemErroLogin(e));
-      } finally {
-        if (mounted) setState(() => _retomando = false);
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _email.dispose();
-    _senha.dispose();
-    _novaSenha.dispose();
-    _repetirSenha.dispose();
-    super.dispose();
-  }
-
-  Future<void> _entrar() async {
-    if (_email.text.trim().isEmpty || _senha.text.isEmpty) {
-      setState(() => _erro = 'Informe usuário e senha.');
-      return;
-    }
-    setState(() {
-      _carregando = true;
-      _erro = null;
-    });
-    try {
-      final f = await ref.read(bancoEstoqueProvider).entrar(_email.text, _senha.text, manterConectado: _manterConectado);
-      if (!mounted) return;
-      if (f.trocarSenha) {
-        setState(() => _sessaoPendente = f);
-      } else {
-        ref.read(usuarioProvider.notifier).entrar(usuarioDoBanco(ref, f));
-      }
-    } catch (e) {
-      if (mounted) setState(() => _erro = _mensagemErroLogin(e));
-    } finally {
-      if (mounted) setState(() => _carregando = false);
-    }
-  }
-
-  Future<void> _salvarNovaSenha() async {
-    final s1 = _novaSenha.text;
-    final s2 = _repetirSenha.text;
-    if (s1.length < 6) return setState(() => _erro = 'A senha precisa ter pelo menos 6 caracteres.');
-    if (s1 != s2) return setState(() => _erro = 'As duas senhas não são iguais.');
-    setState(() {
-      _carregando = true;
-      _erro = null;
-    });
-    try {
-      await ref.read(bancoEstoqueProvider).definirNovaSenha(s1);
-      final pendente = _sessaoPendente;
-      if (pendente != null && mounted) {
-        ref.read(usuarioProvider.notifier).entrar(usuarioDoBanco(ref, pendente));
-      }
-    } catch (e) {
-      if (mounted) setState(() => _erro = _mensagemErroLogin(e));
-    } finally {
-      if (mounted) setState(() => _carregando = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (_retomando) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: Espaco.gg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: Espaco.m),
-            Text('Abrindo sua conta…', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Cores.textoSuave, fontWeight: FontWeight.w600)),
-          ],
-        ),
-      );
-    }
-    final pendente = _sessaoPendente;
-    if (pendente != null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Primeiro acesso · Crie sua senha', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-          const SizedBox(height: Espaco.xs),
-          Text('Olá, ${pendente.nome.split(' ').first}! Troque a senha provisória por uma senha sua (mínimo 6 caracteres).', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Cores.textoSuave)),
-          const SizedBox(height: Espaco.m),
-          CampoRotulado(
-            rotulo: 'Nova senha',
-            child: TextField(
-              controller: _novaSenha,
-              obscureText: !_mostrarSenha,
-              decoration: InputDecoration(
-                hintText: 'Mínimo 6 caracteres',
-                suffixIcon: IconButton(
-                  tooltip: _mostrarSenha ? 'Ocultar senha' : 'Mostrar senha',
-                  icon: Icon(_mostrarSenha ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-                  onPressed: () => setState(() => _mostrarSenha = !_mostrarSenha),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: Espaco.m),
-          CampoRotulado(
-            rotulo: 'Repita a nova senha',
-            child: TextField(controller: _repetirSenha, obscureText: !_mostrarSenha, decoration: const InputDecoration(hintText: 'Digite novamente'), onSubmitted: (_) => _salvarNovaSenha()),
-          ),
-          if (_erro != null) Padding(padding: const EdgeInsets.only(top: Espaco.p), child: Text(_erro!, style: const TextStyle(color: Cores.perigo, fontWeight: FontWeight.w600))),
-          const SizedBox(height: Espaco.m),
-          FilledButton.icon(onPressed: _carregando ? null : _salvarNovaSenha, icon: const Icon(Icons.check_rounded), label: Text(_carregando ? 'Salvando…' : 'Salvar senha e entrar')),
-          TextButton(
-            onPressed: _carregando
-                ? null
-                : () async {
-                    await ref.read(bancoEstoqueProvider).sair();
-                    if (mounted) setState(() => _sessaoPendente = null);
-                  },
-            child: const Text('Sair'),
-          ),
-        ],
-      );
-    }
-    return AutofillGroup(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          CampoRotulado(
-            rotulo: 'Usuário ou e-mail',
-            child: TextField(
-              controller: _email,
-              keyboardType: TextInputType.emailAddress,
-              autofillHints: const [AutofillHints.username],
-              decoration: const InputDecoration(hintText: 'ex.: joao.silva'),
-            ),
-          ),
-          const SizedBox(height: Espaco.m),
-          CampoRotulado(
-            rotulo: 'Senha',
-            child: TextField(
-              controller: _senha,
-              obscureText: !_mostrarSenha,
-              autofillHints: const [AutofillHints.password],
-              decoration: InputDecoration(
-                hintText: 'Sua senha',
-                suffixIcon: IconButton(
-                  tooltip: _mostrarSenha ? 'Ocultar senha' : 'Mostrar senha',
-                  icon: Icon(_mostrarSenha ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-                  onPressed: () => setState(() => _mostrarSenha = !_mostrarSenha),
-                ),
-              ),
-              onSubmitted: (_) => _entrar(),
-            ),
-          ),
-          const SizedBox(height: Espaco.p),
-          InkWell(
-            borderRadius: BorderRadius.circular(Raio.p),
-            onTap: () => setState(() => _manterConectado = !_manterConectado),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                children: [
-                  Checkbox(
-                    value: _manterConectado,
-                    visualDensity: VisualDensity.compact,
-                    onChanged: (v) => setState(() => _manterConectado = v ?? true),
-                  ),
-                  Expanded(
-                    child: Text('Manter conectado e salvar usuário', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Cores.textoSuave)),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (_erro != null) Padding(padding: const EdgeInsets.only(top: Espaco.p), child: Text(_erro!, style: const TextStyle(color: Cores.perigo, fontWeight: FontWeight.w600))),
-          const SizedBox(height: Espaco.m),
-          FilledButton.icon(onPressed: _carregando ? null : _entrar, icon: const Icon(Icons.login_rounded), label: Text(_carregando ? 'Entrando…' : 'Entrar')),
-        ],
-      ),
-    );
-  }
-}
-
-/// Os dois acessos do app: um de administração e um de operação. O resto do
-/// time continua cadastrado e entra pelo computador.
+/// Os dois acessos do app em modo demonstração: um de gestão e um de operação.
 List<Profissional> acessosDoApp(List<Profissional> todos) {
   final ativos = todos.where((p) => p.ativo);
   final admin = ativos.where((p) => perfilDoCargo(p.cargo) == PerfilCelular.gestao);
   final operacao = ativos.where((p) => perfilDoCargo(p.cargo) == PerfilCelular.operacao);
   return [
-    // Guilherme Cardassi, o diretor, responde pela administração
     ?admin.where((p) => p.codigo == '1').firstOrNull ?? admin.firstOrNull,
     ?operacao.where((p) => p.cargo == Cargo.operacional).firstOrNull ?? operacao.firstOrNull,
   ];
 }
 
-/// Entrada do portal das empresas: vitrine dos módulos e escolha do perfil.
+/// Entrada do portal das empresas: tela limpa, responsiva ao teclado e sem
+/// cortar e-mail ou senha no celular.
 class EntrarTela extends ConsumerWidget {
   const EntrarTela({super.key});
 
@@ -336,19 +119,22 @@ class EntrarTela extends ConsumerWidget {
     final org = ref.watch(organizacaoProvider);
     final t = Theme.of(context).textTheme;
     final cor = Theme.of(context).colorScheme.primary;
-    final largo = MediaQuery.sizeOf(context).width >= 900;
+    final largura = MediaQuery.sizeOf(context).width;
+    final largo = largura >= 900;
+    final compacto = largura < 520;
 
     final cartao = Superficie(
-      padding: const EdgeInsets.all(Espaco.xg),
+      padding: EdgeInsets.all(compacto ? 20 : Espaco.xg),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
+              MarcaEmpresa(nome: org.nome, logo: org.logo, asset: org.brasao, altura: 34, largura: org.temMarca ? 60 : 34),
+              const SizedBox(width: Espaco.p),
               const Pulso(cor: Cores.sucesso, tamanho: 7),
               const SizedBox(width: 6),
-              Flexible(
+              Expanded(
                 child: Text(
                   'Acesso corporativo',
                   style: t.bodySmall?.copyWith(fontWeight: FontWeight.w700, color: cor),
@@ -356,11 +142,13 @@ class EntrarTela extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: Espaco.p),
+          const SizedBox(height: Espaco.m),
           Text('ArcSys Mobile', style: t.headlineSmall),
           Text('Gestão de estoque e compras', style: t.bodyMedium?.copyWith(color: Cores.textoSuave)),
-          const SizedBox(height: Espaco.gg),
-          const _EntrarComSenha(),
+          const SizedBox(height: 2),
+          Text('A visão de gestão ou operação abre automaticamente pelo login.', style: t.bodySmall?.copyWith(color: Cores.textoFraco)),
+          const SizedBox(height: Espaco.g),
+          const EntrarComSenha(),
           if (kDebugMode || Uri.base.queryParameters.containsKey('demo')) ...[
             const SizedBox(height: Espaco.gg),
             Text('AMBIENTE DE DEMONSTRAÇÃO', style: t.bodySmall?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 1)),
@@ -393,7 +181,7 @@ class EntrarTela extends ConsumerWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(p.nome, style: t.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
-                            Text('${p.cargo.rotulo} · ${perfilDoCargo(p.cargo) == PerfilCelular.operacao ? 'operação' : 'administração'}', style: t.bodySmall),
+                            Text('${p.cargo.rotulo} · ${perfilDoCargo(p.cargo).rotulo}', style: t.bodySmall),
                           ],
                         ),
                       ),
@@ -435,21 +223,30 @@ class EntrarTela extends ConsumerWidget {
     return PopScope(
       canPop: true,
       child: Scaffold(
+        resizeToAvoidBottomInset: true,
         body: FundoAmbiente(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(Espaco.gg),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: largo ? 1040 : 440),
-                child: largo
-                    ? Row(
-                        children: [
-                          Expanded(flex: 11, child: vitrine),
-                          const SizedBox(width: Espaco.xg),
-                          Expanded(flex: 9, child: cartao),
-                        ],
-                      )
-                    : cartao,
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: EdgeInsets.symmetric(horizontal: compacto ? Espaco.g : Espaco.gg, vertical: compacto ? Espaco.g : Espaco.gg),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: (constraints.maxHeight - (compacto ? Espaco.g * 2 : Espaco.gg * 2)).clamp(0, double.infinity)),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: largo ? 1040 : 460),
+                      child: largo
+                          ? Row(
+                              children: [
+                                Expanded(flex: 11, child: vitrine),
+                                const SizedBox(width: Espaco.xg),
+                                Expanded(flex: 9, child: cartao),
+                              ],
+                            )
+                          : cartao,
+                    ),
+                  ),
+                ),
               ),
             ),
           ),

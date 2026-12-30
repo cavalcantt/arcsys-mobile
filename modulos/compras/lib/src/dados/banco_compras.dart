@@ -112,9 +112,21 @@ class BancoCompras {
   }
 
   Future<void>? _recarregando;
+  bool _recarregarNovamente = false;
   Future<void> recarregar() {
     if (!ativo) return Future.value();
-    return _recarregando ??= _carregar().whenComplete(() => _recarregando = null);
+    if (_recarregando != null) {
+      _recarregarNovamente = true;
+      return _recarregando!;
+    }
+    _recarregando = _carregar().whenComplete(() {
+      _recarregando = null;
+      if (_recarregarNovamente) {
+        _recarregarNovamente = false;
+        unawaited(recarregar());
+      }
+    });
+    return _recarregando!;
   }
 
   Future<void> _carregar() async {
@@ -279,6 +291,15 @@ class BancoCompras {
   void aceitarSolicitacao(String codigo) => _enfileirar(() => _rpc('aceitar_solicitacao', {'p_cod_solicitacao': _real(codigo)}));
   void devolverSolicitacao(String codigo, String motivo) => _enfileirar(() => _rpc('devolver_solicitacao', {'p_cod_solicitacao': _real(codigo), 'p_motivo': motivo}));
   void recusarSolicitacao(String codigo, String motivo) => _enfileirar(() => _rpc('recusar_solicitacao', {'p_cod_solicitacao': _real(codigo), 'p_motivo': motivo}));
+  void reenviarSolicitacao(String codigo, {required String motivo, required List<ItemPedido> itens}) => _enfileirar(
+    () => _rpc('reenviar_solicitacao', {
+      'p_cod_solicitacao': _real(codigo),
+      'p_dados': {
+        'motivo': motivo,
+        'itens': [for (final i in itens) {..._itemBanco(i.item), 'quantidade': i.quantidade}],
+      },
+    }),
+  );
 
   void criarCotacao(Cotacao c) => _enfileirar(() async {
     final res = await _rpc('criar_cotacao', {
@@ -311,8 +332,21 @@ class BancoCompras {
     });
   });
 
-  void fecharCotacao(String codigo, {String? justificativa}) =>
-      _enfileirar(() => _rpc('fechar_cotacao', {'p_cod_cotacao': _real(codigo), 'p_escolhas': null, 'p_justificativa': justificativa}));
+  void incluirFornecedor(String codigo, String fornecedor) => _enfileirar(
+    () => _rpc('incluir_fornecedor_cotacao', {'p_cod_cotacao': _real(codigo), 'p_cod_fornecedor': int.parse(fornecedor)}),
+  );
+
+  void fecharCotacao(String codigo, {String? justificativa, Map<String, String>? escolhas}) => _enfileirar(() async {
+    final res = await _rpc('fechar_cotacao', {'p_cod_cotacao': _real(codigo), 'p_escolhas': escolhas, 'p_justificativa': justificativa});
+    if (res is Map && res['pedidos'] is List) {
+      for (final p in (res['pedidos'] as List)) {
+        if (p is Map && p['cod_pedido'] != null) {
+          final cod = p['cod_pedido'] as int;
+          _codigosReais[_cod('PC', cod)] = cod;
+        }
+      }
+    }
+  });
 
   void emitirPedido(PedidoCompra p, {int? prazoDias}) => _enfileirar(() async {
     final res = await _rpc('emitir_pedido', {
@@ -327,7 +361,50 @@ class BancoCompras {
   });
 
   void aprovarPedido(String codigo) => _enfileirar(() => _rpc('aprovar_pedido', {'p_cod_pedido': _real(codigo)}));
+  void encaminharParaDiretoria(String codigo) => _enfileirar(() => _rpc('encaminhar_para_diretoria', {'p_cod_pedido': _real(codigo)}));
+  void cancelarPedido(String codigo, {required String motivo}) => _enfileirar(() => _rpc('cancelar_pedido', {'p_cod_pedido': _real(codigo), 'p_motivo': motivo}));
   void enviarPedido(String codigo, {String meio = 'whatsapp'}) => _enfileirar(() => _rpc('enviar_pedido', {'p_cod_pedido': _real(codigo), 'p_meio': meio}));
+
+  /// Dispara mensagem automática via Edge Function `enviar-mensagem-compras`
+  /// (WhatsApp Cloud API oficial da Meta com limite mensal ou Resend para e-mail).
+  Future<({bool ok, String mensagem})> enviarMensagemAutomatica({
+    required String canal,
+    required String destino,
+    required String mensagem,
+    String? assunto,
+    String tipo = 'cotacao',
+    String? codigoCotacao,
+    String? codigoPedido,
+    String? fornecedor,
+  }) async {
+    if (!ativo) return (ok: false, mensagem: 'Disponível somente conectado ao banco.');
+    try {
+      final res = await _sb.functions.invoke(
+        'enviar-mensagem-compras',
+        body: {
+          'canal': canal,
+          'destino': destino,
+          'assunto': ?assunto,
+          'mensagem': mensagem,
+          'tipo': tipo,
+          if (codigoCotacao != null) 'cod_cotacao': _real(codigoCotacao),
+          if (codigoPedido != null) 'cod_pedido': _real(codigoPedido),
+          if (fornecedor != null) 'cod_fornecedor': _num(fornecedor),
+        },
+      );
+      final data = res.data;
+      if (data is Map && data['erro'] != null) {
+        return (ok: false, mensagem: '${data['erro']}');
+      }
+      return (ok: true, mensagem: canal == 'email' ? 'E-mail enviado automaticamente via Resend.' : 'WhatsApp enviado pela API oficial.');
+    } on FunctionException catch (e) {
+      final detalhes = e.details;
+      final msg = detalhes is Map && detalhes['erro'] != null ? '${detalhes['erro']}' : (e.reasonPhrase ?? 'Falha ao disparar mensagem automática.');
+      return (ok: false, mensagem: msg);
+    } catch (e) {
+      return (ok: false, mensagem: '$e');
+    }
+  }
 
   void receberPedido(String codigo, {required String notaFiscal, String? local, Map<String, LoteRecebido> lotes = const {}, Map<String, double>? quantidades}) => _enfileirar(() async {
     final codPed = _real(codigo);

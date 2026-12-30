@@ -14,14 +14,37 @@ class Casca extends ConsumerWidget {
   final String caminho;
   final Widget child;
 
-  /// Mudou o cadastro ou as regras em demonstração: a sessão acompanha.
+  /// Mudou o cadastro ou as regras: a sessão acompanha em demonstração e
+  /// também quando um gestor altera regras ou desativa o próprio usuário no banco.
   void _atualizarSessao(WidgetRef ref) {
-    if (ref.read(bancoAtivoProvider)) return;
     final u = ref.read(usuarioProvider);
     if (u == null) return;
     final p = ref.read(profissionaisProvider).where((p) => p.nome == u.nome).firstOrNull;
     if (p == null) return;
-    if (!p.ativo) return ref.read(usuarioProvider.notifier).sair();
+    if (!p.ativo) {
+      if (ref.read(bancoAtivoProvider)) {
+        sairDaSessao(ref);
+      } else {
+        ref.read(usuarioProvider.notifier).sair();
+      }
+      return;
+    }
+    if (ref.read(bancoAtivoProvider)) {
+      final org = ref.read(organizacaoProvider);
+      final atualizado = usuarioDoProfissional(ref, p);
+      final modulos = atualizado.modulos.intersection(org.modulosContratados);
+      ref.read(usuarioProvider.notifier).entrar(
+        Usuario(
+          nome: u.nome,
+          cargo: p.cargo,
+          unidade: u.unidade,
+          modulos: modulos.isEmpty ? u.modulos : modulos,
+          telasExtras: atualizado.telasExtras,
+          telasOcultas: atualizado.telasOcultas,
+        ),
+      );
+      return;
+    }
     ref.read(usuarioProvider.notifier).entrar(usuarioDoProfissional(ref, p));
   }
 

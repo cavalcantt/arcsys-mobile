@@ -39,19 +39,22 @@ class _PedidosTelaState extends ConsumerState<PedidosTela> {
     final cad = ref.watch(cadastrosProvider);
     final pedidos = ref.watch(pedidosProvider);
     final hoje = ref.watch(hojeProvider);
+    final verValores = podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider));
     final q = RegrasCadastro.normalizar(_busca.trim());
     final lista = [
       for (final p in pedidos)
         if ((q.isEmpty || RegrasCadastro.normalizar('${p.codigo} ${cad.fornecedor(p.fornecedor)?.nomeFantasia} ${p.notaFiscal ?? ''}').contains(q)) &&
             switch (_rapido) {
-              1 => p.etapa != EtapaPedido.recebido,
-              2 => p.atrasado(hoje),
-              3 => p.etapa == EtapaPedido.recebido,
+              1 => !p.cancelado && p.etapa != EtapaPedido.recebido,
+              2 => !p.cancelado && p.atrasado(hoje),
+              3 => !p.cancelado && p.etapa == EtapaPedido.recebido,
               _ => true,
             })
           p,
     ];
-    final abertos = pedidos.where((p) => p.etapa != EtapaPedido.recebido).toList();
+    final abertos = pedidos.where((p) => !p.cancelado && p.etapa != EtapaPedido.recebido).toList();
+    final atrasados = pedidos.where((p) => !p.cancelado && p.atrasado(hoje)).length;
+    final esperando = pedidos.where((p) => !p.cancelado && p.etapa == EtapaPedido.emitido).length;
 
     return TelaPadrao(
       titulo: 'Pedidos de compra',
@@ -64,20 +67,20 @@ class _PedidosTelaState extends ConsumerState<PedidosTela> {
           filhos: [
             CartaoIndicador(
               rotulo: 'Em aberto',
-              valor: Formato.moeda(abertos.fold(0.0, (s, p) => s + p.total), casas: 0),
+              valor: verValores ? Formato.moeda(abertos.fold(0.0, (s, p) => s + p.total), casas: 0) : Formato.inteiro(abertos.length),
               icone: Icons.local_shipping_outlined,
               detalhe: Formato.plural(abertos.length, 'pedido'),
             ),
             CartaoIndicador(
               rotulo: 'Atrasados',
-              valor: Formato.inteiro(pedidos.where((p) => p.atrasado(hoje)).length),
+              valor: Formato.inteiro(atrasados),
               icone: Icons.schedule_rounded,
-              cor: pedidos.any((p) => p.atrasado(hoje)) ? Cores.perigo : Cores.sucesso,
+              cor: atrasados > 0 ? Cores.perigo : Cores.sucesso,
               detalhe: 'Previsão de entrega vencida',
             ),
             CartaoIndicador(
               rotulo: 'Esperando aprovação',
-              valor: Formato.inteiro(pedidos.where((p) => p.etapa == EtapaPedido.emitido).length),
+              valor: Formato.inteiro(esperando),
               icone: Icons.approval_outlined,
               detalhe: 'Acima de ${Formato.moeda(RegrasCompra.alcadaDiretoria, casas: 0)}: diretoria',
             ),
@@ -115,6 +118,8 @@ class _CartaoPedido extends ConsumerWidget {
     final p = pedido;
     final t = Theme.of(context).textTheme;
     final n = ref.read(pedidosProvider.notifier);
+    final verValores = podeFazer(ref.watch(usuarioProvider), PermissaoSistema.verValores, ref.watch(permissoesSistemaProvider));
+    final precisaDir = p.etapa == EtapaPedido.emitido && !p.aguardandoDiretoria && RegrasCompra.precisaDiretoria(p) && !n.podeAprovar(p);
     SituacaoEtapa st(int i) => i < p.etapa.index || p.etapa == EtapaPedido.recebido ? SituacaoEtapa.concluida : (i == p.etapa.index ? SituacaoEtapa.atual : SituacaoEtapa.pendente);
     return Superficie(
       child: Column(
@@ -143,8 +148,7 @@ class _CartaoPedido extends ConsumerWidget {
                     EtiquetaAlerta('Atrasado ${Formato.plural(p.diasAtraso(hoje), 'dia')}', cor: Cores.perigo, explicacao: 'A previsão de entrega era ${Formato.data(p.previsao)}. Cobre o fornecedor.'),
                   if (!p.cancelado && p.etapa == EtapaPedido.emitido && (p.aguardandoDiretoria || RegrasCompra.precisaDiretoria(p))) const Etiqueta('Diretoria aprova', cor: Cores.alerta),
                   if (p.cancelado) const Etiqueta('Cancelado', cor: Cores.textoSuave),
-                  const SizedBox(height: 4),
-                  Text(Formato.moeda(p.total), style: t.titleMedium),
+                  if (verValores) ...[const SizedBox(height: 4), Text(Formato.moeda(p.total), style: t.titleMedium)],
                 ],
               ),
             ],
@@ -155,18 +159,62 @@ class _CartaoPedido extends ConsumerWidget {
           ),
           if (!p.cancelado && p.etapa != EtapaPedido.recebido) ...[
             const SizedBox(height: Espaco.m),
-            Align(
-              alignment: Alignment.centerRight,
-              child: p.etapa == EtapaPedido.enviado
-                  ? FilledButton.icon(onPressed: () => _receber(context, ref), icon: const Icon(Icons.move_to_inbox_outlined, size: 18), label: const Text('Receber'))
-                  : FilledButton(
-                      onPressed: p.etapa == EtapaPedido.emitido && !n.podeAprovar(p) ? null : () => _avancar(context, ref),
-                      child: Text(p.etapa == EtapaPedido.emitido ? 'Aprovar' : 'Marcar como enviado'),
-                    ),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: Espaco.p,
+              runSpacing: Espaco.p,
+              children: [
+                if (n.podeOperarCompras)
+                  TextButton.icon(
+                    onPressed: () => _cancelar(context, ref),
+                    icon: const Icon(Icons.cancel_outlined, size: 17, color: Cores.perigo),
+                    label: const Text('Cancelar', style: TextStyle(color: Cores.perigo)),
+                  ),
+                if (p.etapa == EtapaPedido.enviado && n.podeReceber)
+                  FilledButton.icon(onPressed: () => _receber(context, ref), icon: const Icon(Icons.move_to_inbox_outlined, size: 18), label: const Text('Receber'))
+                else if (precisaDir && n.podeOperarCompras)
+                  FilledButton.tonalIcon(
+                    onPressed: () => _encaminhar(context, ref),
+                    icon: const Icon(Icons.forward_to_inbox_rounded, size: 18),
+                    label: const Text('Encaminhar para diretoria'),
+                  )
+                else if ((p.etapa == EtapaPedido.emitido && n.podeAprovar(p)) || (p.etapa == EtapaPedido.aprovado && n.podeOperarCompras))
+                  FilledButton(
+                    onPressed: () => _avancar(context, ref),
+                    child: Text(p.etapa == EtapaPedido.emitido ? 'Aprovar' : 'Marcar como enviado'),
+                  ),
+              ],
             ),
           ],
         ],
       ),
+    );
+  }
+
+  void _encaminhar(BuildContext context, WidgetRef ref) {
+    try {
+      ref.read(pedidosProvider.notifier).encaminharParaDiretoria(pedido.codigo);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${pedido.codigo} encaminhado para aprovação da diretoria.')));
+    } on StateError catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  void _cancelar(BuildContext context, WidgetRef ref) {
+    final motivo = TextEditingController();
+    abrirFormularioSimples(
+      context,
+      titulo: 'Cancelar ${pedido.codigo}',
+      subtitulo: 'Informe o motivo do cancelamento (mínimo 10 caracteres).',
+      textoSalvar: 'Confirmar cancelamento',
+      sucesso: '${pedido.codigo} cancelado.',
+      campos: (_, _) => TextField(
+        controller: motivo,
+        minLines: 2,
+        maxLines: 4,
+        decoration: const InputDecoration(labelText: 'Motivo do cancelamento'),
+      ),
+      salvar: () => tentar(() => ref.read(pedidosProvider.notifier).cancelar(pedido.codigo, motivo: motivo.text)),
     );
   }
 

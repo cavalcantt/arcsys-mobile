@@ -161,8 +161,6 @@ class SeletorVisaoCelular extends StatelessWidget {
               Flexible(
                 child: Text(
                   rotulo,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 13, fontWeight: ativo ? FontWeight.w700 : FontWeight.w500, color: ativo ? cor : Cores.textoSuave),
                 ),
               ),

@@ -1,3 +1,4 @@
+import 'package:estoque/estoque.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,6 +10,17 @@ import 'casca_celular.dart';
 import 'catalogo.dart';
 import 'entrar_tela.dart';
 import 'identidade_modulo.dart';
+
+/// Rotas exclusivas de quem entra com perfil de gestão no celular.
+const rotasExclusivasGestao = {
+  '/estoque/mapa',
+  '/estoque/relatorios',
+  '/compras/painel',
+  '/equipe',
+  '/equipe/empresas',
+  '/equipe/acessos',
+  '/equipe/empresa',
+};
 
 /// Rotas do ArcSys Mobile: a tela de entrada e, dentro da casca de celular,
 /// somente as telas móveis (`telasNoCelular`). O contrato é conferido ao vivo
@@ -78,8 +90,11 @@ final rotasProvider = Provider<GoRouter>((ref) {
                 final u = ref.read(usuarioProvider);
                 if (u == null) return '/entrar';
                 final org = ref.read(organizacaoProvider);
-                if (!org.contratou(modulo) || !u.podeAbrir(modulo) || !u.podeVer(tela)) {
-                  final alt = _primeiraTela(ref.read(permissoesSistemaProvider), u, org);
+                final perms = ref.read(permissoesSistemaProvider);
+                final ehGestor = ehGestorCelular(u, perms);
+                final bloqueadaPorPerfil = !ehGestor && rotasExclusivasGestao.contains(tela.caminho);
+                if (bloqueadaPorPerfil || !org.contratou(modulo) || !u.podeAbrir(modulo) || !u.podeVer(tela)) {
+                  final alt = _primeiraTela(perms, u, org);
                   return alt != null && alt != tela.caminho ? alt : '/sem-acesso';
                 }
                 return null;
@@ -111,16 +126,24 @@ final rotasProvider = Provider<GoRouter>((ref) {
 });
 
 String? _primeiraTela(Map<PermissaoSistema, Set<Cargo>> perms, Usuario u, Municipio m) {
-  final ehGestor = podeFazer(u, PermissaoSistema.verBI, perms);
-  for (final id in inicioNoCelular.keys) {
+  final ehGestor = ehGestorCelular(u, perms);
+  final ordem = u.cargo == Cargo.comprador || u.cargo == Cargo.analistaFinanceiro
+      ? [ModuloId.compras, ...inicioNoCelular.keys.where((k) => k != ModuloId.compras)]
+      : inicioNoCelular.keys.toList();
+  for (final id in ordem) {
     if (!m.contratou(id) || !u.podeAbrir(id)) continue;
+    if (!ehGestor && id == ModuloId.equipe) continue;
     final mod = catalogoModulos[id];
     if (mod == null) continue;
     final preferida = id == ModuloId.compras && !ehGestor ? '/compras/requisicoes' : inicioNoCelular[id]!;
     final telaPref = mod.todasAsTelas.where((t) => t.caminho == preferida).firstOrNull;
-    if (telaPref != null && u.podeVer(telaPref)) return telaPref.caminho;
+    if (telaPref != null && u.podeVer(telaPref) && (ehGestor || !rotasExclusivasGestao.contains(telaPref.caminho))) {
+      return telaPref.caminho;
+    }
     for (final t in mod.todasAsTelas) {
-      if (telasNoCelular.contains(t.caminho) && u.podeVer(t)) return t.caminho;
+      if (telasNoCelular.contains(t.caminho) && u.podeVer(t) && (ehGestor || !rotasExclusivasGestao.contains(t.caminho))) {
+        return t.caminho;
+      }
     }
   }
   return null;

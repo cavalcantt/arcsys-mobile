@@ -5,6 +5,7 @@ import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../dados/banco_compras.dart';
 import '../dados/providers.dart';
 import '../dominio/compras.dart';
 import '../dominio/mensagens.dart';
@@ -28,12 +29,14 @@ class _FilaEnvio extends ConsumerStatefulWidget {
 
 class _FilaEnvioState extends ConsumerState<_FilaEnvio> {
   final _abertosAgora = <String>{};
+  String? _enviandoAuto;
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     final cad = ref.watch(cadastrosProvider);
     final org = ref.watch(organizacaoProvider);
+    final bancoAtivo = ref.watch(bancoComprasAtivoProvider);
     final c = ref.watch(cotacoesProvider).where((x) => x.codigo == widget.codigo).firstOrNull;
     if (c == null) return const Text('Cotação não encontrada.');
 
@@ -41,10 +44,9 @@ class _FilaEnvioState extends ConsumerState<_FilaEnvio> {
     String? emailDe(Fornecedor? f) => (f?.email?.trim().isNotEmpty ?? false) ? f!.email!.trim() : null;
     bool jaFoi(Proposta p) => _abertosAgora.contains(p.fornecedor) || p.enviadaEm != null;
 
-    Future<void> disparar(Proposta p, {required bool porEmail}) async {
-      final f = cad.fornecedor(p.fornecedor);
+    String montarTexto(Proposta p, Fornecedor? f) {
       final link = p.codigoDeAcesso == null ? null : MensagemWhatsApp.linkPublicoCotacao(p.codigoDeAcesso!);
-      final texto = MensagemWhatsApp.cotacao(
+      return MensagemWhatsApp.cotacao(
         empresa: org.nome,
         codigo: c.codigo,
         contato: f?.contato,
@@ -53,6 +55,37 @@ class _FilaEnvioState extends ConsumerState<_FilaEnvio> {
         link: link,
         itens: [for (final i in c.itens) (descricao: cad.item(i.item)?.descricao ?? i.item, quantidade: i.quantidade, unidade: cad.item(i.item)?.unidade ?? 'un')],
       );
+    }
+
+    Future<void> dispararAutomatico(Proposta p, {required bool porEmail}) async {
+      final f = cad.fornecedor(p.fornecedor);
+      final destino = porEmail ? emailDe(f) : numeroDe(f);
+      if (destino == null) return;
+      setState(() => _enviandoAuto = '${p.fornecedor}-${porEmail ? 'email' : 'wa'}');
+      final res = await ref.read(bancoComprasProvider).enviarMensagemAutomatica(
+        canal: porEmail ? 'email' : 'whatsapp',
+        destino: destino,
+        assunto: 'Pedido de cotação ${c.codigo} · ${org.nome}',
+        mensagem: montarTexto(p, f),
+        tipo: 'cotacao',
+        codigoCotacao: c.codigo,
+        fornecedor: p.fornecedor,
+      );
+      if (!mounted) return;
+      setState(() {
+        _enviandoAuto = null;
+        if (res.ok) _abertosAgora.add(p.fornecedor);
+      });
+      if (res.ok && !jaFoi(p)) {
+        ref.read(cotacoesProvider.notifier).marcarEnviada(c.codigo, p.fornecedor, meio: porEmail ? 'email' : 'whatsapp');
+      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res.mensagem)));
+    }
+
+    Future<void> disparar(Proposta p, {required bool porEmail}) async {
+      final f = cad.fornecedor(p.fornecedor);
+      final texto = montarTexto(p, f);
       if (porEmail) {
         final email = emailDe(f);
         if (email == null) return;
@@ -132,17 +165,29 @@ class _FilaEnvioState extends ConsumerState<_FilaEnvio> {
                           spacing: Espaco.p,
                           runSpacing: Espaco.p,
                           children: [
+                            if (bancoAtivo && temWa)
+                              FilledButton.tonalIcon(
+                                onPressed: _enviandoAuto != null ? null : () => dispararAutomatico(p, porEmail: false),
+                                icon: const Icon(Icons.bolt_rounded, size: 17),
+                                label: Text(_enviandoAuto == '${p.fornecedor}-wa' ? 'Enviando…' : 'WhatsApp automático'),
+                              ),
+                            if (bancoAtivo && temEmail)
+                              FilledButton.tonalIcon(
+                                onPressed: _enviandoAuto != null ? null : () => dispararAutomatico(p, porEmail: true),
+                                icon: const Icon(Icons.mark_email_read_outlined, size: 17),
+                                label: Text(_enviandoAuto == '${p.fornecedor}-email' ? 'Enviando…' : 'E-mail automático'),
+                              ),
                             if (temWa)
                               OutlinedButton.icon(
                                 onPressed: () => disparar(p, porEmail: false),
                                 icon: const Icon(Icons.chat_outlined, size: 17),
-                                label: Text(jaFoi(p) ? 'Reenviar WhatsApp' : 'WhatsApp'),
+                                label: Text(jaFoi(p) ? 'Reenviar WhatsApp' : 'WhatsApp manual'),
                               ),
                             if (temEmail)
                               OutlinedButton.icon(
                                 onPressed: () => disparar(p, porEmail: true),
                                 icon: const Icon(Icons.mail_outline_rounded, size: 17),
-                                label: Text(jaFoi(p) ? 'Reenviar e-mail' : 'E-mail'),
+                                label: Text(jaFoi(p) ? 'Reenviar e-mail' : 'E-mail manual'),
                               ),
                           ],
                         ),

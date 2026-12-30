@@ -1,27 +1,21 @@
 // Os mapas do banco chegam como dynamic: a conversão é feita campo a campo aqui.
 // ignore_for_file: argument_type_not_assignable
-// Liga o estoque ao banco da plataforma (Supabase), igual à web (arcsys_portal_web/src/nucleo/banco.ts).
-//
-// Depois do login, lê o banco e preenche os mesmos providers que as telas já
-// usam. Cada ação confere as regras na hora e, em seguida, vai para a função do
-// banco numa fila; quando a fila esvazia, recarrega. Se o banco recusar, a
-// mensagem dele aparece e a tela volta ao que está gravado. Sem login, o app
-// segue com a demonstração.
+// Liga o estoque ao banco da plataforma (Supabase), igual à web (src/nucleo/banco.ts).
 import 'dart:async';
 
 import 'package:cadastros/cadastros.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-import '../dominio/movimento.dart';
 import '../dominio/requisicao.dart';
 import '../dominio/servicos.dart';
+import 'banco_estoque_carga.dart';
 import 'banco_sessao.dart';
 import 'providers.dart';
 import 'requisicoes.dart';
 
-export 'banco_sessao.dart' show SessaoBanco, parsearPerfisBanco;
+export 'banco_sessao.dart' show SessaoBanco, dominioLoginPadrao, normalizarLoginBanco, parsearPerfisBanco;
 
 const _url = String.fromEnvironment('SUPABASE_URL', defaultValue: 'https://umakcltrliodajataicb.supabase.co');
 const _chave = String.fromEnvironment('SUPABASE_CHAVE', defaultValue: 'sb_publishable_N9Q7UhOvFV4inDvnV9mfhw_Fdu7N8pq');
@@ -33,7 +27,6 @@ Future<void> iniciarSupabase() async {
 }
 
 SupabaseClient get _sb => Supabase.instance.client;
-
 typedef Linha = Map<String, dynamic>;
 
 /// Situação da ligação com o banco (a tela de entrada e a casca olham isto).
@@ -47,10 +40,7 @@ class BancoAtivoNotifier extends Notifier<bool> {
 
 final bancoEstoqueProvider = Provider<BancoEstoque>(BancoEstoque.new);
 
-T _porNome<T extends Enum>(List<T> valores, Object? nome, T padrao) => valores.firstWhere((v) => v.name == nome, orElse: () => padrao);
-double _d(Object? v) => v == null ? 0 : (v is num ? v.toDouble() : double.parse('$v'));
 int? _n(String? v) => v == null ? null : int.tryParse(v);
-DateTime? _data(Object? v) => v == null ? null : DateTime.parse('$v').toLocal();
 String? _dia(DateTime? d) => d == null ? null : '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 class BancoEstoque {
@@ -63,19 +53,21 @@ class BancoEstoque {
   final _catPorPrefixo = <String, int>{};
   final _nomePorFuncionario = <int, String>{};
   final _codigosReais = <String, int>{};
+  final _codigosContagensReais = <String, int>{};
   Future<void> _fila = Future.value();
   int _pendentes = 0;
   RealtimeChannel? _canal;
   Timer? _espera;
+  Future<void>? _recarregando;
+  bool _recarregarNovamente = false;
 
   bool get ativo => ref.read(bancoAtivoProvider);
 
   // ───────────── Login ─────────────
 
-  /// Entra com usuário interno (ex.: joao.silva) ou e-mail completo e senha.
+  /// Entra com usuário interno (ex.: joao.silva -> @cardassi.com) ou e-mail completo e senha.
   Future<SessaoBanco> entrar(String login, String senha, {bool manterConectado = true}) async {
-    final limpo = login.trim().toLowerCase();
-    final email = limpo.contains('@') ? limpo : '$limpo@cardassi.arcsys';
+    final email = normalizarLoginBanco(login);
     try {
       await _sb.auth.signInWithPassword(email: email, password: senha);
     } on AuthException catch (e) {
@@ -100,12 +92,13 @@ class BancoEstoque {
     ref.read(bancoAtivoProvider.notifier).definir(false);
     ref.read(movimentosBancoProvider.notifier).limpar();
     ref..invalidate(cadastrosProvider)..invalidate(kitsProvider)..invalidate(enderecosProvider);
-    ref..invalidate(atendimentosProvider)..invalidate(requisicoesEstoqueProvider)..invalidate(configuracaoProvider);
+    ref..invalidate(atendimentosProvider)..invalidate(requisicoesEstoqueProvider)..invalidate(configuracaoProvider)..invalidate(inventariosProvider);
   }
 
   Future<SessaoBanco> carregarSessao() async {
     final s = await carregarSessaoNoBanco(_sb);
     grupo = s.grupo;
+    if (s.segundoFator != null) return s;
     ref.read(bancoAtivoProvider.notifier).definir(true);
     await recarregar();
     _ouvir();
@@ -118,7 +111,7 @@ class BancoEstoque {
     if (!ativo) return;
     _pendentes++;
     _fila = _fila.then((_) => tarefa()).catchError((Object e) {
-      final msg = e is PostgrestException ? e.message : '$e';
+      final msg = e is PostgrestException ? e.message : (e is StateError ? e.message : '$e');
       ref.read(notificacoesProvider.notifier).avisar(tipo: TipoNotificacao.informacao, titulo: 'O banco recusou a operação', texto: msg, paraModulo: 'almoxarifado');
     }).whenComplete(() {
       _pendentes--;
@@ -138,40 +131,27 @@ class BancoEstoque {
   String? _sigla(Object? cod) => cod == null ? null : (_siglaPorLocal[cod as int] ?? '$cod');
   String _quem(Object? cod) => cod == null ? 'Sistema' : (_nomePorFuncionario[cod as int] ?? 'Funcionário $cod');
   int _req(String codigo) => _codigosReais[codigo] ?? int.parse(codigo.replaceAll(RegExp(r'\D'), ''));
+  int _contagemCod(String codigo) => _codigosContagensReais[codigo] ?? int.parse(codigo.replaceAll(RegExp(r'\D'), ''));
   List<Map<String, dynamic>> _itens(List<ItemRequisicao> itens) => [for (final i in itens) {'cod_item': int.parse(i.item), 'quantidade': i.quantidade}];
   Map<String, double>? _porItem(Map<String, double>? q) => q == null ? null : {for (final e in q.entries) '${int.parse(e.key)}': e.value};
 
   // ───────────── Placas (etiquetas QR e NFC) ─────────────
 
-  /// Lista bruta de placas lidas do banco (`nucleo.etiquetas` + uso),
-  /// para que `identificacao` sincronize sem dependência circular.
   final etiquetasLidas = <({String codigo, String acao, String local, String? endereco, String? nome, String? categoria, String? familia, String? item, String? nomeDoFiltro, bool ativa, DateTime criadaEm, int leituras, DateTime? ultimaLeitura, String? ultimoLeitor})>[];
   void Function()? aoAtualizarEtiquetas;
 
-  Future<void> salvarEtiqueta({
-    required String codigo,
-    required String acao,
-    required String local,
-    String? endereco,
-    String? nome,
-    String? categoria,
-    String? familia,
-    String? item,
-    bool ativa = true,
-  }) async {
+  Future<void> salvarEtiqueta({required String codigo, required String acao, required String local, String? endereco, String? nome, String? categoria, String? familia, String? item, bool ativa = true}) async {
     if (!ativo) return;
-    final codLocal = _local(local);
-    final codCat = categoria == null ? null : _catPorPrefixo[categoria];
     _enfileirar(
       () => _sb.schema('nucleo').rpc('salvar_etiqueta', params: {
         'p_dados': {
           'codigo': codigo,
           'acao': acao,
           'modulo': acao.split('.').first == 'estoque' ? 'almoxarifado' : acao.split('.').first,
-          'cod_local': codLocal,
+          'cod_local': _local(local),
           'endereco': endereco,
           'descricao': nome,
-          'cod_categoria': codCat,
+          'cod_categoria': categoria == null ? null : _catPorPrefixo[categoria],
           'cod_familia': _n(familia),
           'cod_item': _n(item),
           'ativo': ativa,
@@ -185,22 +165,11 @@ class BancoEstoque {
     _enfileirar(() => _sb.schema('nucleo').rpc('excluir_etiqueta', params: {'p_codigo': codigo}));
   }
 
-  /// Lê a placa no banco: registra a leitura e devolve o que ela abre, com o
-  /// filtro (categoria, família ou item). O banco já manda a sigla do local,
-  /// o prefixo da categoria e o nome do filtro.
   Future<({String acao, String local, String? endereco, String? categoria, String? familia, String? item, String? nomeDoFiltro})> abrirEtiqueta(String codigo, {String meio = 'qr'}) async {
     try {
       final r = (await _sb.schema('nucleo').rpc('abrir_etiqueta_pelo_codigo', params: {'p_codigo': codigo, 'p_meio': meio})) as Linha;
       String? texto(String chave) => r[chave] == null ? null : '${r[chave]}';
-      return (
-        acao: r['acao'] as String,
-        local: texto('local_sigla') ?? texto('cod_local')!,
-        endereco: texto('endereco'),
-        categoria: texto('categoria_prefixo'),
-        familia: texto('cod_familia'),
-        item: texto('cod_item'),
-        nomeDoFiltro: texto('nome_filtro'),
-      );
+      return (acao: r['acao'] as String, local: texto('local_sigla') ?? texto('cod_local')!, endereco: texto('endereco'), categoria: texto('categoria_prefixo'), familia: texto('cod_familia'), item: texto('cod_item'), nomeDoFiltro: texto('nome_filtro'));
     } on PostgrestException catch (e) {
       throw StateError(e.message);
     }
@@ -218,10 +187,20 @@ class BancoEstoque {
     }
   }
 
-  Future<void>? _recarregando;
   Future<void> recarregar() {
     if (!ativo) return Future.value();
-    return _recarregando ??= _carregar().whenComplete(() => _recarregando = null);
+    if (_recarregando != null) {
+      _recarregarNovamente = true;
+      return _recarregando!;
+    }
+    _recarregando = _carregar().whenComplete(() {
+      _recarregando = null;
+      if (_recarregarNovamente) {
+        _recarregarNovamente = false;
+        unawaited(recarregar());
+      }
+    });
+    return _recarregando!;
   }
 
   Future<void> _carregar() async {
@@ -250,102 +229,23 @@ class BancoEstoque {
       _tudo('estoque', 'requisicoes_historico', ordem: 'cod_requisicao_historico'),
       _tudo('nucleo', 'etiquetas', ordem: 'cod_etiqueta'),
       _tudo('nucleo', 'etiquetas_uso'),
+      _tudo('estoque', 'contagens', ordem: 'cod_contagem'),
+      _tudo('estoque', 'contagens_itens'),
     ]);
-    final [cats, unis, itens, locais, setores, forn, fornCats, filiais, empresas, funcs, cargos, params, motivos, kits, kitsItens, ends, atends, movs, reqs, reqItens, reqLotes, reqHist, etiquetas, etiquetasUso] = l;
+    final [cats, unis, itens, locais, setores, forn, fornCats, filiais, empresas, funcs, cargos, params, motivos, kits, kitsItens, ends, atends, movs, reqs, reqItens, reqLotes, reqHist, etiquetas, etiquetasUso, contagens, contagensItens] = l;
 
-    _localPorSigla
-      ..clear()
-      ..addAll({for (final x in locais) x['sigla'] as String: x['cod_local'] as int});
-    _siglaPorLocal
-      ..clear()
-      ..addAll({for (final x in locais) x['cod_local'] as int: x['sigla'] as String});
-    _catPorPrefixo
-      ..clear()
-      ..addAll({for (final c in cats) c['prefixo'] as String: c['cod_categoria'] as int});
-    _nomePorFuncionario
-      ..clear()
-      ..addAll({for (final x in funcs) x['cod_funcionario'] as int: x['nome'] as String});
+    _localPorSigla..clear()..addAll({for (final x in locais) x['sigla'] as String: x['cod_local'] as int});
+    _siglaPorLocal..clear()..addAll({for (final x in locais) x['cod_local'] as int: x['sigla'] as String});
+    _catPorPrefixo..clear()..addAll({for (final c in cats) c['prefixo'] as String: c['cod_categoria'] as int});
+    _nomePorFuncionario..clear()..addAll({for (final x in funcs) x['cod_funcionario'] as int: x['nome'] as String});
     final prefixo = {for (final c in cats) c['cod_categoria'] as int: c['prefixo'] as String};
     final nomeCat = {for (final c in cats) c['cod_categoria'] as int: c['descricao'] as String};
     final descItem = {for (final i in itens) i['cod_item'] as int: i['descricao'] as String};
-    final categoriaPorCod = {
-      for (final c in cats)
-        c['cod_categoria'] as int: CategoriaItem(
-          codigo: '${c['cod_categoria']}',
-          prefixo: c['prefixo'] as String,
-          nome: c['descricao'] as String,
-          icone: Icons.category_outlined,
-          descricao: c['observacao'] as String?,
-          ativo: c['ativo'] as bool,
-          patrimonial: c['patrimonial'] as bool,
-        ),
-    };
-    const semCategoria = CategoriaItem(prefixo: '?', nome: 'Sem categoria', icone: Icons.category_outlined);
-    final siglaUn = {for (final u in unis) u['cod_unidade'] as int: u['sigla'] as String};
-    final cargoNome = {for (final c in cargos) c['cod_cargo'] as int: c['descricao'] as String};
-    final filialNome = {for (final f in filiais) f['cod_filial'] as int: f['descricao'] as String};
+    final filialNome = {for (final f in filiais) f['cod_filial'] as int: '${f['descricao']}'};
 
-    // cadastros
-    ref.read(cadastrosProvider.notifier).substituir(
-      Cadastros(
-        categorias: [...categoriaPorCod.values],
-        unidades: [for (final u in unis) UnidadeMedida(sigla: u['sigla'], nome: u['descricao'], fracionada: u['fracionada'], ativo: u['ativo'])],
-        itens: [
-          for (final i in itens)
-            ItemCadastro(
-              codigo: '${i['cod_item']}',
-              descricao: i['descricao'],
-              categoria: categoriaPorCod[i['cod_categoria']] ?? semCategoria,
-              unidade: siglaUn[i['cod_unidade']] ?? '',
-              controle: _porNome(ControleItem.values, i['controle'], ControleItem.quantidade),
-              custoReferencia: _d(i['valor_referencia']),
-              minimo: _d(i['estoque_minimo']),
-              maximo: _d(i['estoque_maximo']),
-              codigoBarras: i['codigo_barras'],
-              observacao: i['observacao'],
-              referencia: i['referencia'],
-              ativo: i['ativo'],
-              familia: i['cod_familia'] == null ? null : '${i['cod_familia']}',
-            ),
-        ],
-        fornecedores: [
-          for (final f in forn)
-            Fornecedor(
-              codigo: '${f['cod_fornecedor']}',
-              razaoSocial: f['razao_social'],
-              nomeFantasia: f['descricao'],
-              cnpj: f['cnpj'],
-              cidade: f['cidade'] ?? '',
-              categorias: {for (final x in fornCats.where((x) => x['cod_fornecedor'] == f['cod_fornecedor'])) ?prefixo[x['cod_categoria']]},
-              prazoEntregaDias: f['prazo_entrega_dias'],
-              pontualidade: 1,
-              contato: f['contato'],
-              telefone: f['whatsapp'],
-              email: f['email'],
-            ),
-        ],
-        locais: [
-          for (final x in locais.where((x) => x['tipo'] != 'transito'))
-            LocalEstoque(codigo: x['sigla'], nome: x['descricao'], tipo: _porNome(TipoLocal.values, x['tipo'], TipoLocal.almoxarifado), corredores: [...(x['corredores'] as List? ?? const []).cast<String>()], niveis: x['niveis'], ativo: x['ativo'], categorias: {for (final c in (x['categorias'] as List? ?? const [])) ?prefixo[c]}, filial: filialNome[x['cod_filial']]),
-        ],
-        setores: [for (final s in setores) Setor(codigo: '${s['cod_setor']}', nome: s['descricao'], ativo: s['ativo'])],
-      ),
-    );
+    ref.read(cadastrosProvider.notifier).substituir(mapearCadastrosBanco(cats: cats, unis: unis, itens: itens, locais: locais, setores: setores, forn: forn, fornCats: fornCats, filialNome: filialNome));
+    ref.read(empresasGrupoProvider.notifier).substituir(mapearGrupoEmpresasBanco(filiais: filiais, empresas: empresas, funcs: funcs, cargos: cargos, grupo: grupo));
 
-    // grupo
-    final pontos = [...filiais]..sort((a, b) => (b['central'] == true ? 1 : 0) - (a['central'] == true ? 1 : 0));
-    ref.read(empresasGrupoProvider.notifier).substituir(
-      GrupoEmpresas(
-        pontosApoio: [for (final f in pontos) f['descricao'] as String],
-        empresas: [for (final e in empresas) EmpresaGrupo(codigo: '${e['cod_empresa']}', nome: e['descricao'], cnpj: e['cnpj'], ramo: _porNome(RamoEmpresa.values, e['ramo'], RamoEmpresa.outro), pontoApoio: filialNome[e['cod_filial']] ?? '', ativo: e['ativo'])],
-        pessoas: [
-          for (final f in funcs.where((f) => f['cod_grupo_empresa'] == grupo))
-            PessoaGrupo(codigo: '${f['cod_funcionario']}', nome: f['nome'], empresa: '${f['cod_empresa']}', setor: f['cod_setor'] == null ? null : '${f['cod_setor']}', funcao: cargoNome[f['cod_cargo']], ativo: f['ativo']),
-        ],
-      ),
-    );
-
-    // estoque
     if (params.isNotEmpty) {
       final p = params.first;
       List<String> motivosDe(String t) => [for (final m in motivos.where((m) => m['tipo'] == t)) m['descricao'] as String];
@@ -374,101 +274,58 @@ class BancoEstoque {
     }
     ref.read(kitsProvider.notifier).substituir([
       for (final k in kits)
-        KitServico(codigo: '${k['cod_kit']}', nome: k['descricao'], descricao: k['observacao'], precoVenda: _d(k['valor_venda']), linhas: [for (final x in kitsItens.where((x) => x['cod_kit'] == k['cod_kit'])) (item: '${x['cod_item']}', quantidade: _d(x['quantidade']))]),
+        KitServico(codigo: '${k['cod_kit']}', nome: k['descricao'], descricao: k['observacao'], precoVenda: decimalBanco(k['valor_venda']), linhas: [for (final x in kitsItens.where((x) => x['cod_kit'] == k['cod_kit'])) (item: '${x['cod_item']}', quantidade: decimalBanco(x['quantidade']))]),
     ]);
     ref.read(enderecosProvider.notifier).substituir([for (final e in ends) (item: '${e['cod_item']}', local: _sigla(e['cod_local'])!, endereco: e['descricao'] as String)]);
     ref.read(atendimentosProvider.notifier).substituir([
       for (final a in atends.reversed)
-        Atendimento(codigo: '${a['cod_atendimento']}', familia: a['descricao'], kit: '${a['cod_kit']}', abertura: _data(a['data_abertura'])!, sala: a['sala'] ?? '', etapa: _porNome(EtapaAtendimento.values, a['etapa'], EtapaAtendimento.aberto), custoBaixado: a['valor_baixado'] == null ? null : _d(a['valor_baixado']), responsavel: a['cod_funcionario_responsavel'] == null ? null : _quem(a['cod_funcionario_responsavel'])),
-    ]);
-    ref.read(movimentosBancoProvider.notifier).substituir([
-      for (final m in movs)
-        Movimento(
-          id: '${m['cod_movimento']}',
-          tipo: _porNome(TipoMovimento.values, m['tipo'], TipoMovimento.ajuste),
-          item: '${m['cod_item']}',
-          quantidade: _d(m['quantidade']),
-          quando: _data(m['data_movimento'])!,
-          quem: _quem(m['cod_funcionario']),
-          origem: _sigla(m['cod_local_origem']),
-          destino: _sigla(m['cod_local_destino']),
-          lote: m['lote'],
-          validade: _data(m['data_validade']),
-          custoUnitario: m['valor_unitario'] == null ? null : _d(m['valor_unitario']),
-          documento: m['documento'],
-          motivo: m['motivo'],
-          setor: m['cod_setor'] == null ? null : '${m['cod_setor']}',
-          empresa: m['cod_empresa'] == null ? null : '${m['cod_empresa']}',
+        Atendimento(
+          codigo: '${a['cod_atendimento']}',
+          familia: a['descricao'],
+          kit: '${a['cod_kit']}',
+          abertura: dataBanco(a['data_abertura'])!,
+          sala: a['sala'] ?? '',
+          etapa: porNomeBanco(EtapaAtendimento.values, a['etapa'], EtapaAtendimento.aberto),
+          custoBaixado: a['valor_baixado'] == null ? null : decimalBanco(a['valor_baixado']),
+          custoAvulso: decimalBanco(a['valor_avulso']),
+          custoDevolvido: decimalBanco(a['valor_devolvido']),
+          responsavel: a['cod_funcionario_responsavel'] == null ? null : _quem(a['cod_funcionario_responsavel']),
         ),
     ]);
+    ref.read(movimentosBancoProvider.notifier).substituir(mapearMovimentosBanco(movs: movs, siglaLocal: _sigla, nomeQuem: _quem));
+    ref.read(requisicoesEstoqueProvider.notifier).substituir(mapearRequisicoesBanco(reqs: reqs, reqItens: reqItens, reqLotes: reqLotes, reqHist: reqHist, siglaLocal: _sigla, nomeQuem: _quem));
+    ref.read(inventariosProvider.notifier).substituir(mapearContagensBanco(contagens: contagens, itensContagens: contagensItens, siglaLocal: _sigla, nomeQuem: _quem));
 
-    // requisições (as mais novas primeiro)
-    ref.read(requisicoesEstoqueProvider.notifier).substituir([
-      for (final r in reqs.reversed)
+    final usoPorEtiqueta = {for (final u in etiquetasUso) u['cod_etiqueta']: u};
+    etiquetasLidas..clear()..addAll([
+      for (final e in etiquetas)
         () {
-          final cod = r['cod_requisicao'] as int;
-          final its = reqItens.where((x) => x['cod_requisicao'] == cod).toList();
-          return RequisicaoEstoque(
-            codigo: 'RQ-${cod.toString().padLeft(4, '0')}',
-            tipo: _porNome(TipoRequisicao.values, r['tipo'], TipoRequisicao.retirada),
-            origem: _sigla(r['cod_local_origem'])!,
-            destino: _sigla(r['cod_local_destino']),
-            itens: [for (final x in its) (item: '${x['cod_item']}', quantidade: _d(x['quantidade_pedida']))],
-            solicitante: _quem(r['cod_funcionario_retirada'] ?? r['cod_funcionario_solicitante']),
-            pessoa: r['cod_funcionario_retirada'] == null ? null : '${r['cod_funcionario_retirada']}',
-            empresa: r['cod_empresa'] == null ? null : '${r['cod_empresa']}',
-            setor: r['cod_setor'] == null ? null : '${r['cod_setor']}',
-            criadaEm: _data(r['data_requisicao'])!,
-            canal: _porNome(CanalPedido.values, r['canal'], CanalPedido.portal),
-            motivo: r['motivo_repeticao'],
-            observacao: r['observacao'],
-            situacao: _porNome(SituacaoRequisicao.values, r['situacao'], SituacaoRequisicao.aberta),
-            atendidos: {for (final x in its.where((x) => x['quantidade_atendida'] != null)) '${x['cod_item']}': _d(x['quantidade_atendida'])},
-            enviados: [for (final x in reqLotes.where((x) => x['cod_requisicao'] == cod)) (item: '${x['cod_item']}', lote: x['lote'] as String?, validade: _data(x['data_validade']), quantidade: _d(x['quantidade']))],
-            recebidos: {for (final x in its.where((x) => x['quantidade_recebida'] != null)) '${x['cod_item']}': _d(x['quantidade_recebida'])},
-            etapas: [for (final x in reqHist.where((x) => x['cod_requisicao'] == cod)) (rotulo: x['descricao'] as String, quem: _quem(x['cod_funcionario']), quando: _data(x['data_historico'])!, texto: x['observacao'] as String?)],
-            divergencia: r['motivo_divergencia'] == null ? null : (motivo: r['motivo_divergencia'] as String, observacao: r['observacao_divergencia'] as String?),
-            recebidoPor: r['cod_funcionario_recebimento'] == null ? null : _quem(r['cod_funcionario_recebimento']),
-            kit: r['cod_kit'] == null ? null : '${r['cod_kit']}',
+          final uso = usoPorEtiqueta[e['cod_etiqueta']];
+          final codCat = e['cod_categoria'] as int?;
+          final codItem = e['cod_item'] as int?;
+          final codFam = e['cod_familia'];
+          return (
+            codigo: '${e['codigo']}',
+            acao: '${e['acao']}',
+            local: _sigla(e['cod_referencia']) ?? '${e['cod_referencia']}',
+            endereco: e['endereco'] as String?,
+            nome: e['descricao'] as String?,
+            categoria: codCat == null ? null : prefixo[codCat],
+            familia: codFam == null ? null : '$codFam',
+            item: codItem == null ? null : '$codItem',
+            nomeDoFiltro: codItem != null ? descItem[codItem] : (codCat != null ? nomeCat[codCat] : null),
+            ativa: e['ativo'] == true,
+            criadaEm: dataBanco(e['data_cadastro']) ?? DateTime.now(),
+            leituras: (uso?['leituras'] as num?)?.toInt() ?? 0,
+            ultimaLeitura: dataBanco(uso?['ultima_leitura']),
+            ultimoLeitor: uso?['ultimo_leitor'] as String?,
           );
         }(),
     ]);
-    final usoPorEtiqueta = {for (final u in etiquetasUso) u['cod_etiqueta']: u};
-    etiquetasLidas
-      ..clear()
-      ..addAll([
-        for (final e in etiquetas)
-          () {
-            final uso = usoPorEtiqueta[e['cod_etiqueta']];
-            final codCat = e['cod_categoria'] as int?;
-            final codItem = e['cod_item'] as int?;
-            final codFam = e['cod_familia'];
-            return (
-              codigo: '${e['codigo']}',
-              acao: '${e['acao']}',
-              local: _sigla(e['cod_referencia']) ?? '${e['cod_referencia']}',
-              endereco: e['endereco'] as String?,
-              nome: e['descricao'] as String?,
-              categoria: codCat == null ? null : prefixo[codCat],
-              familia: codFam == null ? null : '$codFam',
-              item: codItem == null ? null : '$codItem',
-              nomeDoFiltro: codItem != null ? descItem[codItem] : (codCat != null ? nomeCat[codCat] : null),
-              ativa: e['ativo'] == true,
-              criadaEm: _data(e['data_cadastro']) ?? DateTime.now(),
-              leituras: (uso?['leituras'] as num?)?.toInt() ?? 0,
-              ultimaLeitura: _data(uso?['ultima_leitura']),
-              ultimoLeitor: uso?['ultimo_leitor'] as String?,
-            );
-          }(),
-      ]);
-    etiquetasLidas.sort((a, b) {
-      final na = int.tryParse(a.codigo);
-      final nb = int.tryParse(b.codigo);
-      if (na != null && nb != null) return na.compareTo(nb);
-      return a.codigo.compareTo(b.codigo);
-    });
+    etiquetasLidas.sort((a, b) => (int.tryParse(a.codigo) ?? 0).compareTo(int.tryParse(b.codigo) ?? 0));
     aoAtualizarEtiquetas?.call();
     _codigosReais.clear();
+    _codigosContagensReais.clear();
   }
 
   // ───────────── Tempo real ─────────────
@@ -486,6 +343,8 @@ class BancoEstoque {
         .channel('estoque-$grupo')
         .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'estoque', table: 'movimentos', filter: filtro, callback: aoMudar)
         .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'estoque', table: 'requisicoes', filter: filtro, callback: aoMudar)
+        .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'estoque', table: 'contagens', filter: filtro, callback: aoMudar)
+        .onPostgresChanges(event: PostgresChangeEvent.all, schema: 'estoque', table: 'atendimentos', filter: filtro, callback: aoMudar)
         .subscribe();
   }
 
@@ -501,15 +360,56 @@ class BancoEstoque {
   void transferir({required String item, required String origem, required String destino, required double quantidade}) =>
       _enfileirar(() => _rpc('transferir', {'p_cod_item': int.parse(item), 'p_cod_local_origem': _local(origem), 'p_cod_local_destino': _local(destino), 'p_quantidade': quantidade}));
 
-  /// [contado] é o saldo final do item no local.
-  void ajustar({required String item, required String local, required double contado, required String motivo}) => _enfileirar(
-    () => _rpc('ajustar', {'p_cod_item': int.parse(item), 'p_cod_local': _local(local), 'p_quantidade_contada': contado < 0 ? 0 : contado, 'p_motivo': motivo.trim()}),
-  );
+  void ajustar({required String item, required String local, required double contado, required String motivo}) =>
+      _enfileirar(() => _rpc('ajustar', {'p_cod_item': int.parse(item), 'p_cod_local': _local(local), 'p_quantidade_contada': contado < 0 ? 0 : contado, 'p_motivo': motivo.trim()}));
 
   void descartar({required String item, required String local, required String lote, required String motivo}) =>
       _enfileirar(() => _rpc('descartar', {'p_cod_item': int.parse(item), 'p_cod_local': _local(local), 'p_lote': lote, 'p_motivo': motivo}));
 
   void baixarKit(String atendimento) => _enfileirar(() => _rpc('baixar_kit_servico', {'p_cod_atendimento': int.parse(atendimento)}));
+
+  void avancarAtendimento(String atendimento, EtapaAtendimento etapa) => _enfileirar(
+    () => _sb.schema('estoque').from('atendimentos').update({'etapa': etapa.name}).eq('cod_atendimento', int.parse(atendimento)),
+  );
+
+  // ───────────── Inventário (migração 0024) ─────────────
+
+  void iniciarContagem(String codigoLocal, {required String local}) => _enfileirar(() async {
+    final cod = await _rpc('iniciar_contagem', {'p_cod_local': _local(local)});
+    _codigosContagensReais[codigoLocal] = cod as int;
+  });
+
+  void registrarContagem(String codigo, {required String item, required double quantidade}) => _enfileirar(
+    () => _rpc('registrar_contagem', {'p_cod_contagem': _contagemCod(codigo), 'p_cod_item': int.parse(item), 'p_quantidade': quantidade}),
+  );
+
+  void concluirContagem(String codigo) => _enfileirar(() => _rpc('concluir_contagem', {'p_cod_contagem': _contagemCod(codigo)}));
+
+  void registrarRecontagem(String codigo, {required String item, required double quantidade}) => _enfileirar(
+    () => _rpc('registrar_recontagem', {'p_cod_contagem': _contagemCod(codigo), 'p_cod_item': int.parse(item), 'p_quantidade': quantidade}),
+  );
+
+  void aprovarContagem(String codigo, {required String justificativa}) => _enfileirar(
+    () => _rpc('aprovar_contagem', {'p_cod_contagem': _contagemCod(codigo), 'p_justificativa': justificativa.trim()}),
+  );
+
+  void cancelarContagem(String codigo, {required String motivo}) => _enfileirar(
+    () => _rpc('cancelar_contagem', {'p_cod_contagem': _contagemCod(codigo), 'p_motivo': motivo.trim()}),
+  );
+
+  // ───────────── Solicitação direta para Compras (sem corrida de BancoCompras) ─────────────
+
+  void solicitarCompraDireto({required String item, required double quantidade, String? setor, String? motivo, bool urgente = false}) => _enfileirar(
+    () => _sb.schema('compras').rpc('criar_solicitacao', params: {
+      'p_itens': [{'cod_item': int.parse(item), 'quantidade': quantidade}],
+      'p_cod_setor': _n(setor),
+      'p_justificativa': motivo,
+      'p_urgente': urgente,
+      'p_origem': 'app',
+    }),
+  );
+
+  // ───────────── Requisições ─────────────
 
   void pedirRetirada(RequisicaoEstoque r, {required String local, required String pessoa, CanalPedido canal = CanalPedido.balcao, String? motivo}) => _enfileirar(() async {
     final cod = await _rpc('pedir_retirada', {'p_cod_local': _local(local), 'p_itens': _itens(r.itens), 'p_cod_funcionario_retirada': _n(pessoa), 'p_canal': canal.name, 'p_motivo_repeticao': motivo});
@@ -535,7 +435,6 @@ class BancoEstoque {
   );
 
   void aprovar(String codigo) => _enfileirar(() => _rpc('aprovar_requisicao', {'p_cod_requisicao': _req(codigo)}));
-
   void recusar(String codigo, String motivo) => _enfileirar(() => _rpc('recusar_requisicao', {'p_cod_requisicao': _req(codigo), 'p_motivo': motivo}));
 
   @visibleForTesting

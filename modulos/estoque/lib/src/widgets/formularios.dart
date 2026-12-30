@@ -182,6 +182,8 @@ class _FormularioState extends ConsumerState<_Formulario> {
       return _falhar('Saldo insuficiente: pedido ${Formato.quantidade(e.pedido)}, disponível ${Formato.quantidade(e.disponivel)} (sem contar lotes vencidos).');
     } on ArgumentError catch (e) {
       return _falhar('${e.message}');
+    } on StateError catch (e) {
+      return _falhar(e.message);
     }
   }
 

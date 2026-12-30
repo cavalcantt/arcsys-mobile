@@ -36,10 +36,13 @@ class PainelCelular extends ConsumerWidget {
     final alertas = ref.watch(alertasProvider);
     final movimentos = [...ref.watch(movimentosProvider)]..sort((a, b) => b.quando.compareTo(a.quando));
     final u = ref.watch(usuarioProvider);
+    final perms = ref.watch(permissoesSistemaProvider);
+    final verValores = podeFazer(u, PermissaoSistema.verValores, perms);
     // mesma data que os alertas e o motor usam: com DateTime.now() o cabeçalho
     // mostrava um dia e os números, outro
     final agora = ref.watch(hojeProvider);
     final vencido = motor.valorVencido(hoje: agora);
+    final itensComSaldo = cad.itens.where((i) => i.ativo && motor.saldoItem(i.codigo) > 0).length;
 
     final repor = alertas.where((a) => a.tipo == TipoAlerta.abaixoMinimo || a.tipo == TipoAlerta.semSaldo).length;
     final validade = alertas.where((a) => a.tipo == TipoAlerta.vencendo || a.tipo == TipoAlerta.vencido).length;
@@ -60,7 +63,12 @@ class PainelCelular extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
       children: [
-        Text('${_dias[agora.weekday - 1]}, ${agora.day} de ${_meses[agora.month - 1]}', style: t.bodyMedium?.copyWith(color: Cores.textoSuave)),
+        Row(
+          children: [
+            Expanded(child: Text('${_dias[agora.weekday - 1]}, ${agora.day} de ${_meses[agora.month - 1]}', style: t.bodyMedium?.copyWith(color: Cores.textoSuave))),
+            _Chip(texto: 'Visão Gestão', cor: cor, icone: Icons.space_dashboard_outlined),
+          ],
+        ),
         const SizedBox(height: 2),
         Text('${Formato.saudacao(agora)}${nome.isEmpty ? '' : ',\n$nome'}', style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800, height: 1.08, letterSpacing: -.6, fontSize: 32)),
         const SizedBox(height: 22),
@@ -72,22 +80,30 @@ class PainelCelular extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('Valor em estoque', style: t.bodySmall?.copyWith(fontSize: 13)),
+                    Text(verValores ? 'Valor em estoque' : 'Itens com saldo', style: t.bodySmall?.copyWith(fontSize: 13)),
                     const SizedBox(height: 4),
-                    Text(Formato.moedaCurta(motor.valorTotal), style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -.5)),
+                    Text(
+                      verValores ? Formato.moedaCurta(motor.valorTotal) : Formato.inteiro(itensComSaldo),
+                      style: t.headlineMedium?.copyWith(fontWeight: FontWeight.w800, letterSpacing: -.5),
+                    ),
                     const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
                       runSpacing: 6,
                       children: [
-                        _Chip(
-                          texto: '${Formato.moedaCurta(saldo7.abs())} em 7 dias',
-                          cor: saldo7 >= 0 ? Cores.sucesso : Cores.textoSuave,
-                          icone: saldo7 >= 0 ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
-                        ),
-                        // dinheiro que já saiu do caixa e não vira serviço:
-                        // some do painel quando não há lote vencido
-                        if (vencido > 0.009) _Chip(texto: '${Formato.moedaCurta(vencido)} vencido', cor: Cores.perigo),
+                        if (verValores) ...[
+                          _Chip(
+                            texto: '${Formato.moedaCurta(saldo7.abs())} em 7 dias',
+                            cor: saldo7 >= 0 ? Cores.sucesso : Cores.textoSuave,
+                            icone: saldo7 >= 0 ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+                          ),
+                          // dinheiro que já saiu do caixa e não vira serviço:
+                          // some do painel quando não há lote vencido
+                          if (vencido > 0.009) _Chip(texto: '${Formato.moedaCurta(vencido)} vencido', cor: Cores.perigo),
+                        ] else ...[
+                          _Chip(texto: '${Formato.inteiro(cad.itens.where((i) => i.ativo).length)} cadastrados', cor: Cores.info),
+                          if (validade > 0) _Chip(texto: '$validade em alerta de validade', cor: Cores.perigo),
+                        ],
                       ],
                     ),
                   ],
@@ -240,19 +256,8 @@ class _Cartao extends StatelessWidget {
   final Widget child;
   final VoidCallback? aoTocar;
   final EdgeInsets padding;
-
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(raioCelular), boxShadow: sombraCelular),
-    child: Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(raioCelular),
-        onTap: aoTocar,
-        child: Padding(padding: padding, child: child),
-      ),
-    ),
-  );
+  Widget build(BuildContext context) => CartaoCelular(aoTocar: aoTocar, padding: padding, child: child);
 }
 
 class _Bolha extends StatelessWidget {
@@ -260,14 +265,8 @@ class _Bolha extends StatelessWidget {
   final IconData icone;
   final Color cor;
   final double tamanho;
-
   @override
-  Widget build(BuildContext context) => Container(
-    width: tamanho,
-    height: tamanho,
-    decoration: BoxDecoration(color: cor.withValues(alpha: .10), shape: BoxShape.circle),
-    child: Icon(icone, color: cor, size: tamanho * .48),
-  );
+  Widget build(BuildContext context) => BolhaCelular(icone: icone, cor: cor, tamanho: tamanho);
 }
 
 class _Chip extends StatelessWidget {
@@ -275,26 +274,20 @@ class _Chip extends StatelessWidget {
   final String texto;
   final Color cor;
   final IconData? icone;
-
   @override
   Widget build(BuildContext context) {
-    final rotulo = Text(
-      texto,
-      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: cor),
-    );
+    if (icone == null) return ChipCelular(texto: texto, cor: cor);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(color: cor.withValues(alpha: .10), borderRadius: BorderRadius.circular(999)),
-      child: icone == null
-          ? rotulo
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(icone, size: 13, color: cor),
-                const SizedBox(width: 4),
-                Flexible(child: rotulo),
-              ],
-            ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icone, size: 13, color: cor),
+          const SizedBox(width: 4),
+          Flexible(child: Text(texto, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: cor))),
+        ],
+      ),
     );
   }
 }

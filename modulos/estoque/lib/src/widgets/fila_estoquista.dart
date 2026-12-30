@@ -9,6 +9,7 @@ import '../dados/providers.dart';
 import '../dados/requisicoes.dart';
 import '../dominio/configuracao.dart';
 import '../dominio/motor.dart';
+import '../dominio/perfil.dart';
 import '../dominio/requisicao.dart';
 import 'ficha_item.dart';
 import 'fila_estoquista_filtros.dart';
@@ -76,101 +77,107 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
     final config = ref.watch(configuracaoProvider);
     final contagem = ref.watch(contagemDoDiaProvider);
     final hoje = ref.watch(hojeProvider);
+    final usuario = ref.watch(usuarioProvider);
+    final perms = ref.watch(permissoesSistemaProvider);
+    final executaDireto = podeExecutarEstoqueDireto(usuario?.cargo);
+    final podeAjustar = podeFazer(usuario, PermissaoSistema.ajustarEstoque, perms);
     final cor = Theme.of(context).colorScheme.primary;
     final local = config.localPadrao;
     String nomeLocal(String? c) => cad.local(c ?? '')?.nome ?? c ?? '';
 
     final tarefas = <_Tarefa>[
-      for (final r in requisicoes)
-        if (r.situacao == SituacaoRequisicao.aberta && r.tipo == TipoRequisicao.retirada)
-          (
-            chave: r.codigo,
-            grupo: GrupoFila.entregar,
-            peso: 0,
-            icone: Icons.back_hand_outlined,
-            cor: Cores.perigo,
-            etiqueta: r.canal == CanalPedido.balcao ? 'Esperando no balcão' : 'Para entregar',
-            titulo: '${r.solicitante} · ${r.codigo}',
-            texto: resumoItens(cad, r.itens) + (r.motivo == null ? '' : ' · pegou de novo: ${r.motivo}'),
-            localNome: nomeLocal(r.origem),
-            itemCodigo: r.itens.length == 1 ? r.itens.first.item : null,
-            detalheExtra: r.canal == CanalPedido.balcao ? 'Solicitante aguardando no balcão.' : 'Requisição aberta para retirada.',
-            botao: 'Entregar',
-            acao: () => abrirBaixaRequisicao(context, ref, r),
-          )
-        else if (r.situacao == SituacaoRequisicao.aberta)
-          (
-            chave: r.codigo,
-            grupo: GrupoFila.enviar,
-            peso: 1,
-            icone: Icons.local_shipping_outlined,
-            cor: cor,
-            etiqueta: r.kit == null ? 'Separar e enviar' : 'Kit ${r.kit}',
-            titulo: '${nomeLocal(r.destino)} pediu · ${r.codigo}',
-            texto: resumoItens(cad, r.itens),
-            localNome: '${nomeLocal(r.origem)} → ${nomeLocal(r.destino)}',
-            itemCodigo: r.itens.length == 1 ? r.itens.first.item : null,
-            detalheExtra: r.motivo,
-            botao: 'Separar e enviar',
-            acao: () => abrirBaixaRequisicao(context, ref, r),
-          )
-        else if (r.situacao == SituacaoRequisicao.emCaminho)
-          (
-            chave: r.codigo,
-            grupo: GrupoFila.receber,
-            peso: 1,
-            icone: Icons.move_to_inbox_outlined,
-            cor: Cores.inclusao,
-            etiqueta: 'Chegando',
-            titulo: '${nomeLocal(r.origem)} → ${nomeLocal(r.destino)} · ${r.codigo}',
-            texto: '${resumoItens(cad, r.itens)} · conte sem ver o enviado',
-            localNome: nomeLocal(r.destino),
-            itemCodigo: r.itens.length == 1 ? r.itens.first.item : null,
-            detalheExtra: 'Conferência cega na chegada: conte o físico antes de confirmar.',
-            botao: 'Receber',
-            acao: () => abrirRecebimentoRequisicao(context, ref, r),
-          )
-        else if (r.situacao == SituacaoRequisicao.aguardandoAprovacao)
-          (
-            chave: r.codigo,
-            grupo: GrupoFila.gestor,
-            peso: 6,
-            icone: Icons.hourglass_top_rounded,
-            cor: Cores.textoSuave,
-            etiqueta: 'Esperando o gestor',
-            titulo: '${r.solicitante} · ${r.codigo}',
-            texto: '${resumoItens(cad, r.itens)} · item crítico: o gestor aprova antes',
-            localNome: nomeLocal(r.origem),
-            itemCodigo: r.itens.length == 1 ? r.itens.first.item : null,
-            detalheExtra: 'Aguardando liberação de quem aprova requisições.',
-            botao: null,
-            acao: null,
-          ),
-      // contagem rotativa do dia (curva A todo dia, o resto gira)
-      for (final c in itensDaContagemDoDia(
-        [
-          for (final i in cad.itens)
-            if (i.ativo && motor.saldoItem(i.codigo, local: local) > 0) (codigo: i.codigo, valor: motor.saldoItem(i.codigo, local: local) * motor.custoMedio(i.codigo)),
-        ],
-        hoje,
-        config.itensContagemDia,
-      ))
-        if (!contagem.feitos.contains(c))
-          (
-            chave: 'contar-$c',
-            grupo: GrupoFila.contar,
-            peso: 3,
-            icone: Icons.fact_check_outlined,
-            cor: Cores.info,
-            etiqueta: 'Contagem do dia',
-            titulo: cad.item(c)?.rotulo ?? c,
-            texto: 'Conte o que tem no ${nomeLocal(local)}. Leva poucos segundos.',
-            localNome: nomeLocal(local),
-            itemCodigo: c,
-            detalheExtra: 'Contagem cega: informe exatamente a quantidade encontrada na prateleira.',
-            botao: 'Contar agora',
-            acao: () => _contar(c, local),
-          ),
+      if (executaDireto)
+        for (final r in requisicoes)
+          if (r.situacao == SituacaoRequisicao.aberta && r.tipo == TipoRequisicao.retirada)
+            (
+              chave: r.codigo,
+              grupo: GrupoFila.entregar,
+              peso: 0,
+              icone: Icons.back_hand_outlined,
+              cor: Cores.perigo,
+              etiqueta: r.canal == CanalPedido.balcao ? 'Esperando no balcão' : 'Para entregar',
+              titulo: '${r.solicitante} · ${r.codigo}',
+              texto: resumoItens(cad, r.itens) + (r.motivo == null ? '' : ' · pegou de novo: ${r.motivo}'),
+              localNome: nomeLocal(r.origem),
+              itemCodigo: r.itens.length == 1 ? r.itens.first.item : null,
+              detalheExtra: r.canal == CanalPedido.balcao ? 'Solicitante aguardando no balcão.' : 'Requisição aberta para retirada.',
+              botao: 'Entregar',
+              acao: () => abrirBaixaRequisicao(context, ref, r),
+            )
+          else if (r.situacao == SituacaoRequisicao.aberta)
+            (
+              chave: r.codigo,
+              grupo: GrupoFila.enviar,
+              peso: 1,
+              icone: Icons.local_shipping_outlined,
+              cor: cor,
+              etiqueta: r.kit == null ? 'Separar e enviar' : 'Kit ${r.kit}',
+              titulo: '${nomeLocal(r.destino)} pediu · ${r.codigo}',
+              texto: resumoItens(cad, r.itens),
+              localNome: '${nomeLocal(r.origem)} → ${nomeLocal(r.destino)}',
+              itemCodigo: r.itens.length == 1 ? r.itens.first.item : null,
+              detalheExtra: r.motivo,
+              botao: 'Separar e enviar',
+              acao: () => abrirBaixaRequisicao(context, ref, r),
+            )
+          else if (r.situacao == SituacaoRequisicao.emCaminho)
+            (
+              chave: r.codigo,
+              grupo: GrupoFila.receber,
+              peso: 1,
+              icone: Icons.move_to_inbox_outlined,
+              cor: Cores.inclusao,
+              etiqueta: 'Chegando',
+              titulo: '${nomeLocal(r.origem)} → ${nomeLocal(r.destino)} · ${r.codigo}',
+              texto: '${resumoItens(cad, r.itens)} · conte sem ver o enviado',
+              localNome: nomeLocal(r.destino),
+              itemCodigo: r.itens.length == 1 ? r.itens.first.item : null,
+              detalheExtra: 'Conferência cega na chegada: conte o físico antes de confirmar.',
+              botao: 'Receber',
+              acao: () => abrirRecebimentoRequisicao(context, ref, r),
+            )
+          else if (r.situacao == SituacaoRequisicao.aguardandoAprovacao)
+            (
+              chave: r.codigo,
+              grupo: GrupoFila.gestor,
+              peso: 6,
+              icone: Icons.hourglass_top_rounded,
+              cor: Cores.textoSuave,
+              etiqueta: 'Esperando o gestor',
+              titulo: '${r.solicitante} · ${r.codigo}',
+              texto: '${resumoItens(cad, r.itens)} · item crítico: o gestor aprova antes',
+              localNome: nomeLocal(r.origem),
+              itemCodigo: r.itens.length == 1 ? r.itens.first.item : null,
+              detalheExtra: 'Aguardando liberação de quem aprova requisições.',
+              botao: null,
+              acao: null,
+            ),
+      // contagem rotativa do dia: apenas para quem tem permissão de ajustar estoque
+      if (podeAjustar)
+        for (final c in itensDaContagemDoDia(
+          [
+            for (final i in cad.itens)
+              if (i.ativo && motor.saldoItem(i.codigo, local: local) > 0) (codigo: i.codigo, valor: motor.saldoItem(i.codigo, local: local) * motor.custoMedio(i.codigo)),
+          ],
+          hoje,
+          config.itensContagemDia,
+        ))
+          if (!contagem.feitos.contains(c))
+            (
+              chave: 'contar-$c',
+              grupo: GrupoFila.contar,
+              peso: 3,
+              icone: Icons.fact_check_outlined,
+              cor: Cores.info,
+              etiqueta: 'Contagem do dia',
+              titulo: cad.item(c)?.rotulo ?? c,
+              texto: 'Conte o que tem no ${nomeLocal(local)}. Leva poucos segundos.',
+              localNome: nomeLocal(local),
+              itemCodigo: c,
+              detalheExtra: 'Contagem cega: informe exatamente a quantidade encontrada na prateleira.',
+              botao: 'Contar agora',
+              acao: () => _contar(c, local),
+            ),
       // lotes que vencem primeiro saem primeiro (FEFO); vencido é separado
       for (final a in alertas.where((x) => x.tipo == TipoAlerta.vencido || x.tipo == TipoAlerta.vencendo).take(4))
         (
@@ -212,15 +219,23 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // atalhos do dia a dia
+        // atalhos do dia a dia (almoxarife vê entrada/saída/balcão; operacional vê balcão/QR/materiais/pedir)
         Row(
           children: [
-            for (final (i, a) in [
-              (Icons.south_west_rounded, 'Entrada', Cores.sucesso, () => abrirEntrada(context, ref)),
-              (Icons.north_east_rounded, 'Saída', cor, () => abrirSaida(context, ref)),
-              (Icons.storefront_outlined, 'Balcão', Cores.alerta, () => abrirRetiradaAlmoxarife(context, ref)),
-              (Icons.shopping_cart_outlined, 'Pedir', Cores.info, () => abrirPedidoDeCompra(context, ref)),
-            ].indexed) ...[
+            for (final (i, a) in (executaDireto
+                    ? [
+                        (Icons.south_west_rounded, 'Entrada', Cores.sucesso, () => abrirEntrada(context, ref)),
+                        (Icons.north_east_rounded, 'Saída', cor, () => abrirSaida(context, ref)),
+                        (Icons.storefront_outlined, 'Balcão', Cores.alerta, () => abrirRetiradaAlmoxarife(context, ref)),
+                        (Icons.shopping_cart_outlined, 'Pedir', Cores.info, () => abrirPedidoDeCompra(context, ref)),
+                      ]
+                    : [
+                        (Icons.qr_code_scanner_rounded, 'Placa', cor, () => context.go('/estoque/leitor')),
+                        (Icons.tablet_android_rounded, 'Retirar', Cores.alerta, () => context.go('/estoque/balcao')),
+                        (Icons.inventory_2_outlined, 'Saldos', Cores.sucesso, () => context.go('/estoque/itens')),
+                        (Icons.shopping_cart_outlined, 'Pedir', Cores.info, () => abrirPedidoDeCompra(context, ref)),
+                      ])
+                .indexed) ...[
               if (i > 0) const SizedBox(width: 10),
               Expanded(
                 child: CartaoCelular(
@@ -415,8 +430,13 @@ class _FilaEstoquistaState extends ConsumerState<FilaEstoquista> {
     );
     final n = double.tryParse((v ?? '').trim().replaceAll(',', '.'));
     if (n == null || !mounted) return;
-    final dif = ref.read(contagemDoDiaProvider.notifier).contar(item, local, n);
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(dif == 0 ? 'Bateu com o sistema. Obrigado!' : 'Diferença de ${Formato.quantidade(dif)} ${i?.unidade ?? ''}: ajuste lançado e o gestor avisado.')));
+    try {
+      final dif = ref.read(contagemDoDiaProvider.notifier).contar(item, local, n);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(dif == 0 ? 'Bateu com o sistema. Obrigado!' : 'Diferença de ${Formato.quantidade(dif)} ${i?.unidade ?? ''}: ajuste lançado e o gestor avisado.')));
+    } catch (e) {
+      final msg = e is StateError ? e.message : e is ArgumentError ? '${e.message}' : '$e';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
   }
 }

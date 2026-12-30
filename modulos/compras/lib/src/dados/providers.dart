@@ -140,6 +140,9 @@ class RequisicoesNotifier extends Notifier<List<Requisicao>> {
               )
             : x,
     ];
+    if (ref.read(bancoComprasAtivoProvider)) {
+      ref.read(bancoComprasProvider).reenviarSolicitacao(codigo, motivo: limpo, itens: itens);
+    }
   }
 
   /// Manda a requisição para cotação: o sistema pede preço aos fornecedores
@@ -302,12 +305,42 @@ class PedidosNotifier extends Notifier<List<PedidoCompra>> {
     return p;
   }
 
+  /// Quem pode operar compras (criar/enviar/cancelar pedidos e encaminhar).
+  bool get podeOperarCompras {
+    final u = ref.read(usuarioProvider);
+    if (u == null) return false;
+    return const {Cargo.diretoria, Cargo.gerente, Cargo.comprador, Cargo.administrador, Cargo.prefeito, Cargo.secretario}.contains(u.cargo);
+  }
+
+  /// Quem pode receber pedidos no estoque.
+  bool get podeReceber {
+    final u = ref.read(usuarioProvider);
+    if (u == null) return false;
+    return const {Cargo.diretoria, Cargo.gerente, Cargo.comprador, Cargo.almoxarife, Cargo.administrador, Cargo.prefeito, Cargo.secretario}.contains(u.cargo);
+  }
+
   /// Quem pode aprovar: acima da alçada, só a diretoria.
   bool podeAprovar(PedidoCompra p) {
     final u = ref.read(usuarioProvider);
     if (u == null || p.cancelado) return false;
     if (p.aguardandoDiretoria || RegrasCompra.precisaDiretoria(p)) return u.cargo == Cargo.diretoria || u.cargo == Cargo.administrador;
     return u.cargo == Cargo.diretoria || u.cargo == Cargo.gerente || u.cargo == Cargo.comprador || u.cargo == Cargo.administrador;
+  }
+
+  void encaminharParaDiretoria(String codigo) {
+    if (!podeOperarCompras) throw StateError('O seu cargo não pode encaminhar pedidos.');
+    state.firstWhere((x) => x.codigo == codigo);
+    state = [for (final x in state) x.codigo == codigo ? x.encaminharParaDiretoria() : x];
+    if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).encaminharParaDiretoria(codigo);
+  }
+
+  void cancelar(String codigo, {required String motivo}) {
+    if (!podeOperarCompras) throw StateError('O seu cargo não pode cancelar pedidos.');
+    final limpo = motivo.trim();
+    if (limpo.length < 10) throw ArgumentError('Explique o motivo do cancelamento (pelo menos 10 caracteres).');
+    state.firstWhere((x) => x.codigo == codigo);
+    state = [for (final x in state) x.codigo == codigo ? x.cancelar(limpo) : x];
+    if (ref.read(bancoComprasAtivoProvider)) ref.read(bancoComprasProvider).cancelarPedido(codigo, motivo: limpo);
   }
 
   void avancar(String codigo) {
@@ -317,6 +350,9 @@ class PedidosNotifier extends Notifier<List<PedidoCompra>> {
     if (antes == EtapaPedido.recebido) throw StateError('Este pedido já foi recebido.');
     if (antes == EtapaPedido.emitido && !podeAprovar(p)) {
       throw StateError('Pedido acima de R\$ ${RegrasCompra.alcadaDiretoria.toStringAsFixed(0)}: precisa da aprovação da diretoria');
+    }
+    if (antes == EtapaPedido.aprovado && !podeOperarCompras) {
+      throw StateError('O seu cargo não pode enviar pedidos ao fornecedor.');
     }
     if (antes == EtapaPedido.enviado) throw StateError('Use "Receber" para dar entrada da nota');
     state = [for (final x in state) x.codigo == codigo ? x.avancar(quem: ref.read(usuarioProvider)?.nome) : x];
@@ -332,6 +368,7 @@ class PedidosNotifier extends Notifier<List<PedidoCompra>> {
   /// embalagem. Material controlado por lote não é recebido sem os dois
   /// (apenas para itens com quantidade recebida > 0).
   void receber(String codigo, {required String notaFiscal, String local = 'ALM', Map<String, LoteRecebido> lotes = const {}, Map<String, double>? quantidades}) {
+    if (!podeReceber) throw StateError('O seu cargo não pode receber pedidos de compra.');
     final p = state.firstWhere((x) => x.codigo == codigo);
     if (p.cancelado) throw StateError('Pedido cancelado não pode ser recebido.');
     if (p.etapa != EtapaPedido.enviado) throw StateError('Só dá para receber um pedido já enviado ao fornecedor');

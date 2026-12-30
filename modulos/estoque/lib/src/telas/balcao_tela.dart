@@ -55,7 +55,7 @@ class _BalcaoTelaState extends ConsumerState<BalcaoTela> {
     _lido = true;
     final q = GoRouterState.of(context).uri.queryParameters;
     final cad = ref.read(cadastrosProvider);
-    _local = cad.local(q['local'] ?? '')?.codigo ?? cad.local(ref.read(configuracaoProvider).localPadrao)?.codigo ?? cad.locaisAtivos.first.codigo;
+    _local = cad.local(q['local'] ?? '')?.codigo ?? cad.local(ref.read(configuracaoProvider).localPadrao)?.codigo ?? cad.locaisAtivos.firstOrNull?.codigo;
     // o crachá NFC grava o link do balcão com a pessoa: encostou, já entra identificado
     if (q['pessoa'] != null) WidgetsBinding.instance.addPostFrameCallback((_) => _identificar(q['pessoa']!));
   }
@@ -180,7 +180,14 @@ class _BalcaoTelaState extends ConsumerState<BalcaoTela> {
     final motor = ref.watch(motorProvider);
     final historico = ref.watch(requisicoesEstoqueProvider);
     final agora = DateTime.now();
-    final local = _local ?? cad.locaisAtivos.first.codigo;
+    final local = _local ?? cad.locaisAtivos.firstOrNull?.codigo;
+    if (local == null) {
+      return const TelaPadrao(
+        titulo: 'Balcão do almoxarifado',
+        passos: BalcaoTela.passos,
+        filhos: [EstadoVazio(titulo: 'Nenhum almoxarifado ativo', texto: 'Cadastre ou aguarde carregar os locais do estoque.', icone: Icons.storefront_outlined)],
+      );
+    }
     final disponiveis = {
       for (final i in cad.itens)
         if (i.ativo && !i.categoria.patrimonial && motor.disponivel(i.codigo, local, hoje: agora) > 0) i.codigo: motor.disponivel(i.codigo, local, hoje: agora),
@@ -257,7 +264,6 @@ class _BalcaoTelaState extends ConsumerState<BalcaoTela> {
             ),
         ],
       ),
-      // contingência: ninguém fica sem material
       Center(
         child: SizedBox(
           height: 60,
@@ -267,19 +273,11 @@ class _BalcaoTelaState extends ConsumerState<BalcaoTela> {
               titulo: 'Não achou o seu nome?',
               conteudo: (ctx) => Column(
                 children: [
-                  const Icon(Icons.support_agent_rounded, size: 96, color: Cores.alerta),
-                  const SizedBox(height: Espaco.g),
-                  Text(
-                    'Chame o almoxarife.',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(ctx).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-                  ),
+                  const Icon(Icons.support_agent_rounded, size: 88, color: Cores.alerta),
+                  const SizedBox(height: Espaco.m),
+                  Text('Chame o almoxarife.', textAlign: TextAlign.center, style: Theme.of(ctx).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800)),
                   const SizedBox(height: Espaco.p),
-                  Text(
-                    'Ele faz a sua retirada pelo sistema, em Requisições › Retirada pelo almoxarife, e entrega o material.',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(ctx).textTheme.titleMedium?.copyWith(color: Cores.textoSuave),
-                  ),
+                  Text('Ele registra sua retirada em Requisições › Retirada pelo almoxarife e entrega o material.', textAlign: TextAlign.center, style: Theme.of(ctx).textTheme.titleMedium?.copyWith(color: Cores.textoSuave)),
                 ],
               ),
               acoes: (ctx) => [FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Entendi'))],
@@ -325,16 +323,8 @@ class _BalcaoTelaState extends ConsumerState<BalcaoTela> {
           children: [
             Icon(icone, size: 56, color: Theme.of(context).colorScheme.primary),
             const SizedBox(height: Espaco.m),
-            Text(
-              nome,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            Text(
-              detalhe,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Cores.textoSuave),
-            ),
+            Text(nome, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+            Text(detalhe, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Cores.textoSuave)),
           ],
         ),
       ),

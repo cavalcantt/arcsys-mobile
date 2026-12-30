@@ -349,23 +349,62 @@ class _PedidosCelularState extends ConsumerState<PedidosCelular> {
                   ),
                   if (p.etapa != EtapaPedido.recebido) ...[
                     const SizedBox(height: 12),
-                    if (p.etapa == EtapaPedido.enviado)
+                    if (p.etapa == EtapaPedido.enviado && n.podeReceber)
                       AcaoCelular(icone: Icons.move_to_inbox_outlined, rotulo: 'Receber com a nota', aoTocar: () => abrirRecebimento(context, ref, p))
-                    else
+                    else if (p.etapa == EtapaPedido.emitido && !p.aguardandoDiretoria && RegrasCompra.precisaDiretoria(p) && !n.podeAprovar(p) && n.podeOperarCompras)
+                      AcaoCelular(
+                        icone: Icons.forward_to_inbox_rounded,
+                        rotulo: 'Encaminhar para diretoria',
+                        cheio: false,
+                        aoTocar: () {
+                          try {
+                            n.encaminharParaDiretoria(p.codigo);
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${p.codigo} encaminhado para a diretoria.')));
+                          } on StateError catch (e) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+                          }
+                        },
+                      )
+                    else if ((p.etapa == EtapaPedido.emitido && n.podeAprovar(p)) || (p.etapa == EtapaPedido.aprovado && n.podeOperarCompras))
                       AcaoCelular(
                         icone: p.etapa == EtapaPedido.emitido ? Icons.approval_outlined : Icons.send_rounded,
                         rotulo: p.etapa == EtapaPedido.emitido ? 'Aprovar' : 'Marcar como enviado',
                         cheio: p.etapa == EtapaPedido.emitido,
-                        aoTocar: p.etapa == EtapaPedido.emitido && !n.podeAprovar(p)
-                            ? null
-                            : () {
-                                try {
-                                  n.avancar(p.codigo);
-                                } on StateError catch (e) {
-                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-                                }
-                              },
+                        aoTocar: () {
+                          try {
+                            n.avancar(p.codigo);
+                          } on StateError catch (e) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+                          }
+                        },
                       ),
+                    if (n.podeOperarCompras) ...[
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () {
+                            final motivo = TextEditingController();
+                            abrirFormularioSimples(
+                              context,
+                              titulo: 'Cancelar ${p.codigo}',
+                              subtitulo: 'Explique o motivo do cancelamento (mínimo 10 caracteres).',
+                              textoSalvar: 'Confirmar cancelamento',
+                              sucesso: '${p.codigo} cancelado.',
+                              campos: (_, _) => TextField(
+                                controller: motivo,
+                                minLines: 2,
+                                maxLines: 4,
+                                decoration: const InputDecoration(labelText: 'Motivo'),
+                              ),
+                              salvar: () => tentar(() => n.cancelar(p.codigo, motivo: motivo.text)),
+                            );
+                          },
+                          icon: const Icon(Icons.cancel_outlined, size: 16, color: Cores.perigo),
+                          label: const Text('Cancelar pedido', style: TextStyle(color: Cores.perigo)),
+                        ),
+                      ),
+                    ],
                   ],
                 ],
               ),

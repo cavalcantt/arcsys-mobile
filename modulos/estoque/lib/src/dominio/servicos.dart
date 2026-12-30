@@ -71,7 +71,18 @@ enum EtapaAtendimento {
 /// atendimento; aqui só o que o estoque precisa.
 @immutable
 class Atendimento {
-  const Atendimento({required this.codigo, required this.familia, required this.kit, required this.abertura, required this.sala, required this.etapa, this.custoBaixado, this.responsavel});
+  const Atendimento({
+    required this.codigo,
+    required this.familia,
+    required this.kit,
+    required this.abertura,
+    required this.sala,
+    required this.etapa,
+    this.custoBaixado,
+    this.custoAvulso = 0,
+    this.custoDevolvido = 0,
+    this.responsavel,
+  });
 
   final String codigo;
   final String familia;
@@ -84,12 +95,26 @@ class Atendimento {
 
   /// Custo dos materiais baixados. Nulo = kit ainda não foi baixado.
   final double? custoBaixado;
+  final double custoAvulso;
+  final double custoDevolvido;
   final String? responsavel;
 
   bool get kitBaixado => custoBaixado != null;
 
-  Atendimento copyWith({EtapaAtendimento? etapa, double? custoBaixado}) =>
-      Atendimento(codigo: codigo, familia: familia, kit: kit, abertura: abertura, sala: sala, etapa: etapa ?? this.etapa, custoBaixado: custoBaixado ?? this.custoBaixado, responsavel: responsavel);
+  double get custoTotal => (custoBaixado ?? 0) + custoAvulso - custoDevolvido;
+
+  Atendimento copyWith({EtapaAtendimento? etapa, double? custoBaixado, double? custoAvulso, double? custoDevolvido}) => Atendimento(
+    codigo: codigo,
+    familia: familia,
+    kit: kit,
+    abertura: abertura,
+    sala: sala,
+    etapa: etapa ?? this.etapa,
+    custoBaixado: custoBaixado ?? this.custoBaixado,
+    custoAvulso: custoAvulso ?? this.custoAvulso,
+    custoDevolvido: custoDevolvido ?? this.custoDevolvido,
+    responsavel: responsavel,
+  );
 }
 
 /// Baixa do kit inteiro. Confere tudo antes: se faltar um item, nada é baixado.

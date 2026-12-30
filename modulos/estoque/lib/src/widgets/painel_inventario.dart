@@ -1,6 +1,7 @@
 import 'package:cadastros/cadastros.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
 import '../dados/providers.dart';
@@ -30,6 +31,9 @@ class _PainelInventarioState extends ConsumerState<PainelInventario> {
     final config = ref.watch(configuracaoProvider);
     final motor = ref.watch(motorProvider);
     final contagens = ref.watch(inventariosProvider);
+    final u = ref.watch(usuarioProvider);
+    final perms = ref.watch(permissoesSistemaProvider);
+    final podeAprovar = podeFazer(u, PermissaoSistema.ajustarEstoque, perms);
     final aberta = contagens.where((c) => !c.finalizada).firstOrNull;
     final fechadas = contagens.where((c) => c.finalizada).toList();
     final locais = cad.locaisAtivos;
@@ -52,7 +56,20 @@ class _PainelInventarioState extends ConsumerState<PainelInventario> {
             aoAbrir: locais.isEmpty ? null : () => ref.read(inventariosProvider.notifier).abrir(localAtual),
           )
         else
-          _Andamento(contagem: aberta, motor: motor, aoFechar: () => _fechar(context, aberta)),
+          _Andamento(
+            contagem: aberta,
+            motor: motor,
+            podeAprovar: podeAprovar,
+            aoConcluir: () {
+              try {
+                ref.read(inventariosProvider.notifier).concluir(aberta.codigo);
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Contagem enviada para conferência do gestor.')));
+              } catch (e) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e is StateError ? e.message : '$e')));
+              }
+            },
+            aoFechar: () => _fechar(context, aberta),
+          ),
 
         if (aberta != null) ...[
           const SizedBox(height: Espaco.g),
@@ -186,10 +203,16 @@ class _PainelInventarioState extends ConsumerState<PainelInventario> {
               ],
             ],
           ),
-          principal: 'Fechar e ajustar',
+          principal: 'Aprovar e ajustar',
           aoPrincipal: () {
-            ref.read(inventariosProvider.notifier).finalizar(c.codigo, justificativa: motivo.text);
-            Navigator.pop(ctx);
+            try {
+              ref.read(inventariosProvider.notifier).finalizar(c.codigo, justificativa: motivo.text);
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${c.codigo} aprovada e ajustes lançados.')));
+            } catch (e) {
+              final msg = e is StateError ? e.message : e is ArgumentError ? '${e.message}' : '$e';
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+            }
           },
           secundario: 'Continuar contando',
         );
@@ -240,9 +263,11 @@ class _Abrir extends StatelessWidget {
 
 /// Como vai a contagem aberta.
 class _Andamento extends StatelessWidget {
-  const _Andamento({required this.contagem, required this.motor, required this.aoFechar});
+  const _Andamento({required this.contagem, required this.motor, required this.podeAprovar, required this.aoConcluir, required this.aoFechar});
   final ContagemInventario contagem;
   final MotorEstoque motor;
+  final bool podeAprovar;
+  final VoidCallback aoConcluir;
   final VoidCallback aoFechar;
 
   @override
@@ -250,6 +275,7 @@ class _Andamento extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     final cor = Theme.of(context).colorScheme.primary;
     final faltam = contagem.itens.length - contagem.contados.length;
+    final aguardando = contagem.situacao == SituacaoContagem.aguardandoConferencia;
     return Container(
       padding: const EdgeInsets.all(Espaco.gg - 2),
       decoration: BoxDecoration(
@@ -260,10 +286,10 @@ class _Andamento extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(contagem.codigo, style: t.bodyMedium?.copyWith(color: Colors.white70)),
+          Text('${contagem.codigo} · ${contagem.situacao.rotulo}', style: t.bodyMedium?.copyWith(color: Colors.white70)),
           Text(
-            faltam == 0 ? 'Tudo contado' : '$faltam para contar',
-            style: t.headlineSmall?.copyWith(fontSize: 30, color: Colors.white, fontWeight: FontWeight.w800),
+            aguardando ? 'Aguardando conferência' : (faltam == 0 ? 'Tudo contado' : '$faltam para contar'),
+            style: t.headlineSmall?.copyWith(fontSize: 28, color: Colors.white, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: Espaco.m),
           ClipRRect(
@@ -271,11 +297,20 @@ class _Andamento extends StatelessWidget {
             child: LinearProgressIndicator(value: contagem.progresso, minHeight: 7, color: Colors.white, backgroundColor: Colors.white24),
           ),
           const SizedBox(height: Espaco.m),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: cor, minimumSize: const Size(0, Medidas.botao)),
-            onPressed: contagem.contados.isEmpty ? null : aoFechar,
-            child: const Text('Fechar contagem'),
-          ),
+          if (!aguardando)
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: cor, minimumSize: const Size(0, Medidas.botao)),
+              onPressed: contagem.contados.isEmpty ? null : (podeAprovar ? aoFechar : aoConcluir),
+              child: Text(podeAprovar ? 'Aprovar e fechar contagem' : 'Concluir e enviar para conferência'),
+            )
+          else if (podeAprovar)
+            FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: cor, minimumSize: const Size(0, Medidas.botao)),
+              onPressed: aoFechar,
+              child: const Text('Conferir e aprovar contagem'),
+            )
+          else
+            Text('Contagem enviada. O gestor fará a conferência e aprovação.', style: t.bodySmall?.copyWith(color: Colors.white70)),
         ],
       ),
     );

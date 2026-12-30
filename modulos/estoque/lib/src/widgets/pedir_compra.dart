@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:nucleo/nucleo.dart';
 import 'package:nucleo_ui/nucleo_ui.dart';
 
+import '../dados/banco.dart';
 import '../dados/providers.dart';
 import '../dominio/motor.dart';
 
@@ -124,18 +125,30 @@ Future<void> abrirPedidoDeCompra(BuildContext context, WidgetRef ref, {String? i
   final usuario = ref.read(usuarioProvider);
   final cadAtual = ref.read(cadastrosProvider);
   final setorCod = cadAtual.setoresAtivos.firstOrNull?.codigo ?? cadAtual.setores.firstOrNull?.codigo ?? '';
-  ref
-      .read(integracaoProvider.notifier)
-      .publicar(
-        SolicitacaoCompra(
-          quando: DateTime.now(),
-          quem: usuario?.nome ?? 'Sistema',
-          setor: setorCod,
-          itens: [ItemEvento(codigo: escolhido!.codigo, quantidade: qtd, custoUnitario: motor.custoMedio(escolhido!.codigo))],
-          motivo: motivo.text.trim().isEmpty ? null : motivo.text.trim(),
-          urgente: urgente,
-        ),
-      );
+  final motivoTexto = motivo.text.trim().isEmpty ? null : motivo.text.trim();
+  if (ref.read(bancoAtivoProvider)) {
+    // Grava diretamente via RPC `compras.criar_solicitacao` sem depender da corrida de `BancoCompras.iniciar`.
+    ref.read(bancoEstoqueProvider).solicitarCompraDireto(
+      item: escolhido!.codigo,
+      quantidade: qtd,
+      setor: setorCod.isEmpty ? null : setorCod,
+      motivo: motivoTexto,
+      urgente: urgente,
+    );
+  } else {
+    ref
+        .read(integracaoProvider.notifier)
+        .publicar(
+          SolicitacaoCompra(
+            quando: DateTime.now(),
+            quem: usuario?.nome ?? 'Sistema',
+            setor: setorCod,
+            itens: [ItemEvento(codigo: escolhido!.codigo, quantidade: qtd, custoUnitario: motor.custoMedio(escolhido!.codigo))],
+            motivo: motivoTexto,
+            urgente: urgente,
+          ),
+        );
+  }
   if (!context.mounted) return;
   await mostrarSucessoCaixa(context, titulo: 'Pedido enviado!', texto: '${Formato.quantidade(qtd)} ${escolhido!.unidade} de ${escolhido!.rotulo} foi para o time de compras.');
 }

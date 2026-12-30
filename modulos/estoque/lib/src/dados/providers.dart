@@ -5,7 +5,6 @@ import 'package:nucleo_ui/nucleo_ui.dart' show Formato;
 
 import '../dominio/configuracao.dart';
 import '../dominio/enderecos.dart';
-import '../dominio/inventario.dart';
 import '../dominio/motor.dart';
 import '../dominio/movimento.dart';
 import '../dominio/operacoes.dart';
@@ -13,6 +12,8 @@ import '../dominio/servicos.dart';
 import 'banco.dart';
 import 'demo_estoque.dart';
 import 'kits_demo.dart';
+
+export 'inventarios_provider.dart' show InventariosNotifier, inventariosProvider;
 
 /// Os 60 dias simulados (calculados uma vez).
 final demoEstoqueProvider = Provider<DemoEstoque>((ref) => gerarDemoEstoque(hoje: ref.watch(hojeProvider), cadastros: ref.read(cadastrosProvider)));
@@ -365,47 +366,21 @@ class AtendimentosNotifier extends Notifier<List<Atendimento>> {
     ref.read(integracaoProvider.notifier).publicar(ConsumoServico(quando: DateTime.now(), quem: ref.read(usuarioProvider)?.nome ?? 'Sistema', servico: codigo, plano: kit.nome, custoTotal: custo));
   }
 
-  void avancar(String codigo) => state = [
-    for (final a in state)
-      if (a.codigo == codigo && a.etapa.index < EtapaAtendimento.values.length - 1) a.copyWith(etapa: EtapaAtendimento.values[a.etapa.index + 1]) else a,
-  ];
-}
-
-final inventariosProvider = NotifierProvider<InventariosNotifier, List<ContagemInventario>>(InventariosNotifier.new);
-
-class InventariosNotifier extends Notifier<List<ContagemInventario>> {
-  @override
-  List<ContagemInventario> build() => const [];
-
-  ContagemInventario abrir(String local) {
-    final motor = ref.read(motorProvider);
-    final itens = <String>{
-      for (final s in motor.saldos)
-        if (s.local == local) s.item,
-    }.toList()..sort();
-    final c = ContagemInventario(codigo: 'INV-${(state.length + 1).toString().padLeft(3, '0')}', local: local, inicio: DateTime.now(), itens: itens, responsavel: ref.read(usuarioProvider)?.nome);
-    state = [c, ...state];
-    return c;
-  }
-
-  void contar(String codigo, String item, double quantidade) => state = [for (final c in state) c.codigo == codigo ? c.contar(item, quantidade) : c];
-
-  /// Fecha a contagem e lança um ajuste para cada diferença.
-  void finalizar(String codigo, {required String justificativa}) {
-    final u = ref.read(usuarioProvider);
-    final perms = ref.read(permissoesSistemaProvider);
-    if (u != null && !podeFazer(u, PermissaoSistema.ajustarEstoque, perms)) {
-      throw StateError('O seu cargo não pode finalizar o inventário.');
+  void avancar(String codigo) {
+    EtapaAtendimento? proxima;
+    state = [
+      for (final a in state)
+        if (a.codigo == codigo && a.etapa.index < EtapaAtendimento.values.length - 1)
+          () {
+            proxima = EtapaAtendimento.values[a.etapa.index + 1];
+            return a.copyWith(etapa: proxima);
+          }()
+        else
+          a,
+    ];
+    if (proxima != null && ref.read(bancoAtivoProvider)) {
+      ref.read(bancoEstoqueProvider).avancarAtendimento(codigo, proxima!);
     }
-    final c = state.firstWhere((x) => x.codigo == codigo);
-    if (c.finalizada) throw StateError('Esta contagem já foi finalizada.');
-    if (justificativa.trim().length < 5) throw ArgumentError('Explique o motivo do ajuste (pelo menos 5 caracteres).');
-    final motor = ref.read(motorProvider);
-    for (final d in c.diferencas(motor)) {
-      if (d.diferenca.abs() < 1e-9) continue;
-      ref.read(acoesEstoqueProvider).ajustarContagem(item: d.item, local: c.local, diferenca: d.diferenca, justificativa: '${c.codigo}: ${justificativa.trim()}');
-    }
-    state = [for (final x in state) x.codigo == codigo ? x.finalizar() : x];
   }
 }
 

@@ -7,6 +7,16 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const _chaveManterConectado = 'arcsys.manter_conectado';
 const _chaveUltimoUsuario = 'arcsys.ultimo_usuario';
 
+/// Domínio corporativo padrão quando a pessoa digita apenas o usuário (sem `@`).
+const dominioLoginPadrao = 'cardassi.com';
+
+/// Normaliza o login informado: se não tiver `@`, anexa `@dominio`.
+String normalizarLoginBanco(String login, {String dominio = dominioLoginPadrao}) {
+  final limpo = login.trim().toLowerCase();
+  if (limpo.isEmpty) return '';
+  return limpo.contains('@') ? limpo : '$limpo@$dominio';
+}
+
 Future<bool> lerManterConectado() async {
   try {
     return (await SharedPreferences.getInstance()).getBool(_chaveManterConectado) ?? true;
@@ -52,11 +62,13 @@ bool temSessaoSalvaNoBanco() {
 
 /// Dados da sessão carregados no login (contrato, permissões e exceções reais do banco).
 typedef SessaoBanco = ({
+  int codFuncionario,
   String nome,
   String nomeGrupo,
   Cargo cargo,
   int grupo,
   bool trocarSenha,
+  String? segundoFator,
   String dominioLogin,
   Set<ModuloId> contratados,
   Map<PermissaoSistema, Set<Cargo>> permissoes,
@@ -90,8 +102,9 @@ Future<SessaoBanco> carregarSessaoNoBanco(SupabaseClient sb) async {
   final meta = (await sb.schema('nucleo').rpc('minha_sessao')) as Map<String, dynamic>?;
   final ehArcsys = meta?['eh_arcsys'] == true;
   final trocarSenha = meta?['trocar_senha'] == true;
+  final segundoFator = meta?['segundo_fator'] as String?;
   final grupoMeta = meta?['grupo_atual'] as int?;
-  final dominioLogin = (meta?['dominio_login'] as String?) ?? 'cardassi.arcsys';
+  final dominioLogin = (meta?['dominio_login'] as String?) ?? dominioLoginPadrao;
 
   var consulta = sb.schema('nucleo').from('funcionarios').select('cod_funcionario, cod_grupo_empresa, nome, cargos(perfil)').eq('cod_usuario', uid).eq('ativo', true);
   if (grupoMeta != null) consulta = consulta.eq('cod_grupo_empresa', grupoMeta);
@@ -134,5 +147,19 @@ Future<SessaoBanco> carregarSessaoNoBanco(SupabaseClient sb) async {
   for (final e in (extras[3] as List).cast<Map<String, dynamic>>()) {
     (e['liberada'] == true ? telasExtras : telasOcultas).add('${e['rota']}');
   }
-  return (nome: nome, nomeGrupo: nomeGrupo, cargo: _porNome(Cargo.values, perfil, Cargo.operacional), grupo: grp, trocarSenha: trocarSenha, dominioLogin: dominioLogin, contratados: contratados, permissoes: permissoes, regrasTelas: regrasTelas, telasExtras: telasExtras, telasOcultas: telasOcultas);
+  return (
+    codFuncionario: codFunc,
+    nome: nome,
+    nomeGrupo: nomeGrupo,
+    cargo: _porNome(Cargo.values, perfil, Cargo.operacional),
+    grupo: grp,
+    trocarSenha: trocarSenha,
+    segundoFator: segundoFator,
+    dominioLogin: dominioLogin,
+    contratados: contratados,
+    permissoes: permissoes,
+    regrasTelas: regrasTelas,
+    telasExtras: telasExtras,
+    telasOcultas: telasOcultas,
+  );
 }

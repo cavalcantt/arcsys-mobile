@@ -79,11 +79,14 @@ class SinoAvisos extends ConsumerWidget {
       },
     ),
     acoes: (ctx) => [
-      TextButton(
-        onPressed: ref.read(notificacoesProvider).where((n) => meus.contains(n.paraModulo) && !n.lida).isEmpty
-            ? null
-            : () => ref.read(notificacoesProvider.notifier).marcarTodas(meus),
-        child: const Text('Marcar todos como lidos'),
+      Consumer(
+        builder: (_, refAcao, _) {
+          final temNaoLidos = refAcao.watch(notificacoesProvider).any((n) => meus.contains(n.paraModulo) && !n.lida);
+          return TextButton(
+            onPressed: temNaoLidos ? () => refAcao.read(notificacoesProvider.notifier).marcarTodas(meus) : null,
+            child: const Text('Marcar todos como lidos'),
+          );
+        },
       ),
       FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Fechar')),
     ],

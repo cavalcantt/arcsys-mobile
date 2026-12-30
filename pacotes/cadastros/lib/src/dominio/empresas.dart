@@ -82,15 +82,27 @@ class PessoaGrupo {
   final bool ativo;
 
   /// O que vai no QR do crachá e do app.
-  String get qr => 'PES:$codigo';
+  String get qr {
+    final norm = codigoDoTexto(codigo);
+    return 'PES:${norm ?? codigo}';
+  }
 
-  /// Acha o código da pessoa no que foi lido: "PES:P001", "p001" ou "1".
+  /// Acha o código da pessoa no que foi lido: "PES:P001", "PES:1", "p001" ou "1".
   static String? codigoDoTexto(String texto) {
     final t = texto.trim().toUpperCase();
     final m = RegExp(r'^(?:PES[:\s-]*)?P?0*(\d+)$').firstMatch(t);
     if (m == null) return null;
     final n = int.parse(m.group(1)!);
     return n == 0 ? null : 'P${n.toString().padLeft(3, '0')}';
+  }
+
+  /// Número inteiro do código (ex.: "P001" -> 1, "1" -> 1, "PES:P015" -> 15).
+  static int? numeroDoCodigo(String texto) {
+    final t = texto.trim().toUpperCase();
+    final m = RegExp(r'^(?:PES[:\s-]*)?P?0*(\d+)$').firstMatch(t);
+    if (m == null) return null;
+    final n = int.parse(m.group(1)!);
+    return n == 0 ? null : n;
   }
 
   PessoaGrupo copyWith({String? nome, String? empresa, String? setor, String? funcao, bool? ativo}) =>
@@ -110,6 +122,12 @@ class GrupoEmpresas {
   PessoaGrupo? pessoa(String codigo) {
     for (final p in pessoas) {
       if (p.codigo == codigo) return p;
+    }
+    final alvoNum = PessoaGrupo.numeroDoCodigo(codigo);
+    if (alvoNum != null) {
+      for (final p in pessoas) {
+        if (PessoaGrupo.numeroDoCodigo(p.codigo) == alvoNum) return p;
+      }
     }
     return null;
   }

@@ -191,7 +191,14 @@ class _OperacaoTelaState extends ConsumerState<OperacaoTela> {
     final q = GoRouterState.of(context).uri.queryParameters;
     final tipo = _tipo ?? TipoOperacao.values.where((t) => t.name == q['tipo']).firstOrNull ?? TipoOperacao.consulta;
     final cad = ref.watch(cadastrosProvider);
-    final local = cad.local(q['local'] ?? '') ?? cad.locaisAtivos.first;
+    final local = cad.local(q['local'] ?? '') ?? cad.locaisAtivos.firstOrNull;
+    if (local == null) {
+      return const TelaPadrao(
+        titulo: 'Operação pela placa',
+        passos: OperacaoTela.passos,
+        filhos: [EstadoVazio(titulo: 'Nenhum local carregado', texto: 'Aguarde o carregamento ou cadastre um local no estoque.', icone: Icons.nfc_rounded)],
+      );
+    }
     final endereco = q['end'];
     final placa = q['placa'];
     _filtro = FiltroDaPlaca.doEndereco(q);

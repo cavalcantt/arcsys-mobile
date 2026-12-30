@@ -275,6 +275,47 @@ class PedidoCompra {
       motivoCancelamento: motivoCancelamento,
     );
   }
+
+  PedidoCompra encaminharParaDiretoria() {
+    if (cancelado || etapa != EtapaPedido.emitido) throw StateError('Só pedido emitido pode ser encaminhado para a diretoria.');
+    return PedidoCompra(
+      codigo: codigo,
+      fornecedor: fornecedor,
+      linhas: linhas,
+      frete: frete,
+      emissao: emissao,
+      previsao: previsao,
+      etapa: etapa,
+      cotacao: cotacao,
+      notaFiscal: notaFiscal,
+      recebidoEm: recebidoEm,
+      aprovadoPor: aprovadoPor,
+      aguardandoDiretoria: true,
+      cancelado: cancelado,
+      motivoCancelamento: motivoCancelamento,
+    );
+  }
+
+  PedidoCompra cancelar(String motivo) {
+    if (cancelado) throw StateError('Este pedido já foi cancelado.');
+    if (etapa == EtapaPedido.recebido) throw StateError('Pedido já recebido não pode ser cancelado.');
+    return PedidoCompra(
+      codigo: codigo,
+      fornecedor: fornecedor,
+      linhas: linhas,
+      frete: frete,
+      emissao: emissao,
+      previsao: previsao,
+      etapa: etapa,
+      cotacao: cotacao,
+      notaFiscal: notaFiscal,
+      recebidoEm: recebidoEm,
+      aprovadoPor: aprovadoPor,
+      aguardandoDiretoria: false,
+      cancelado: true,
+      motivoCancelamento: motivo.trim(),
+    );
+  }
 }
 
 /// Regras de compra da empresa (com login, vêm de compras.parametros).
